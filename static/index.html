@@ -140,7 +140,7 @@ label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(
   <!-- ============ TRANSACTIONS ============ -->
   <section id="txn" class="hidden">
     <div class="card"><h2>Latest 200 transactions</h2><div class="sub">Use the dashboard item filter to narrow this list. Mistakes can be deleted.</div>
-      <div class="sub">Backups: <a href="/api/export.zip">Download all data (CSV)</a> · <a href="/api/export.db">Download database file</a>. A copy is also saved automatically every day in the <code>backups</code> folder, plus one before every delete.</div>
+      <div class="sub">Backups: <a href="/api/export.zip">Download all data (CSV)</a> · <a href="/api/export.db">Download database file</a> · <a href="/api/export.json">Download for phone app</a>. A copy is also saved automatically every day in the <code>backups</code> folder, plus one before every delete.</div>
       <div class="scroll"><table id="txnTbl"></table></div></div>
   </section>
 </div>
@@ -150,6 +150,8 @@ label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(
 <script>
 const $ = s => document.querySelector(s);
 const st = { period:'last30', group:'day', item:'' };
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const localDay = ms => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
 const pct = n => (n*100).toFixed(1) + '%';
 const api = (u, opt) => fetch(u, opt).then(r => r.json());
@@ -251,17 +253,17 @@ async function loadDash() {
   $('#tblTitle').textContent = one ? 'This item' : 'Item breakdown';
   if (one) {
     const it = items.find(i => i.item_code === st.item);
-    $('#itemHead').innerHTML = `<div class="card itemhead"><h2>${r0.item_code} · ${r0.name}</h2><span>${r0.category}</span>
+    $('#itemHead').innerHTML = `<div class="card itemhead"><h2>${esc(r0.item_code)} · ${esc(r0.name)}</h2><span>${esc(r0.category)}</span>
       <span>Stock <b class="${r0.days_cover != null && r0.days_cover < 7 ? 'low' : ''}">${r0.stock} units</b></span>
       <span>Days of cover <b>${r0.days_cover ?? '—'}</b></span><span>Stock value <b>${inr(r0.stock_value)}</b></span>
       <span>Bought in period <b>${r0.units_bought}</b></span></div>`;
   }
   const byProfit = [...stats].sort((a, b) => b.profit - a.profit);
-  barChart($('#chItem'), byProfit.map(r => ({label:r.item_code.replace('SKU-',''), value:Math.max(0, r.profit), r})), 'var(--s1)',
-    o => `<b>${o.r.name}</b><span><span>Profit</span><b style="margin:0">${inr(o.r.profit)}</b></span><span><span>Margin</span><b style="margin:0">${pct(o.r.margin)}</b></span><span><span>Revenue</span><b style="margin:0">${inr(o.r.revenue)}</b></span>`);
+  barChart($('#chItem'), byProfit.map(r => ({label:esc(r.item_code.replace('SKU-','')), value:Math.max(0, r.profit), r})), 'var(--s1)',
+    o => `<b>${esc(o.r.name)}</b><span><span>Profit</span><b style="margin:0">${inr(o.r.profit)}</b></span><span><span>Margin</span><b style="margin:0">${pct(o.r.margin)}</b></span><span><span>Revenue</span><b style="margin:0">${inr(o.r.revenue)}</b></span>`);
   const cover = [...stats].filter(r => r.days_cover != null).sort((a, b) => a.days_cover - b.days_cover);
-  barChart($('#chCover'), cover.map(r => ({label:r.item_code.replace('SKU-',''), value:r.days_cover, r, color:r.days_cover < 7 ? 'var(--bad)' : 'var(--s1)'})), 'var(--s1)',
-    o => `<b>${o.r.name}</b><span><span>Days of cover</span><b style="margin:0">${o.r.days_cover}</b></span><span><span>Stock</span><b style="margin:0">${o.r.stock} units</b></span>${o.r.days_cover < 7 ? '<span><span class="low">⚠ Reorder soon</span></span>' : ''}`);
+  barChart($('#chCover'), cover.map(r => ({label:esc(r.item_code.replace('SKU-','')), value:r.days_cover, r, color:r.days_cover < 7 ? 'var(--bad)' : 'var(--s1)'})), 'var(--s1)',
+    o => `<b>${esc(o.r.name)}</b><span><span>Days of cover</span><b style="margin:0">${o.r.days_cover}</b></span><span><span>Stock</span><b style="margin:0">${o.r.stock} units</b></span>${o.r.days_cover < 7 ? '<span><span class="low">⚠ Reorder soon</span></span>' : ''}`);
   drawTable();
 }
 
@@ -270,8 +272,8 @@ function drawTable() {
   const rows = [...itemStats].sort((a, b) => ((a[sortKey] ?? -1) > (b[sortKey] ?? -1) ? 1 : -1) * sortDir);
   const f = { revenue:inr, profit:inr, stock_value:inr, margin:pct };
   $('#tbl').innerHTML = '<tr>' + cols.map(([k,l]) => `<th data-k="${k}" class="${k==='name'?'l':''}">${l}${k===sortKey ? (sortDir>0?' ▲':' ▼') : ''}</th>`).join('') + '</tr>' +
-    rows.map(r => `<tr data-c="${r.item_code}" style="cursor:pointer">` + cols.map(([k]) => {
-      const v = r[k], t = v == null ? '—' : (f[k] ? f[k](v) : v);
+    rows.map(r => `<tr data-c="${esc(r.item_code)}" style="cursor:pointer">` + cols.map(([k]) => {
+      const v = r[k], t = v == null ? '—' : (f[k] ? f[k](v) : esc(v));
       return `<td class="${k==='name'?'l':''} ${k==='days_cover' && v != null && v < 7 ? 'low' : ''} ${k==='profit' && v < 0 ? 'low' : ''}">${t}</td>`; }).join('') + '</tr>').join('');
   $('#tbl').querySelectorAll('th').forEach(th => th.onclick = () => { sortDir = sortKey === th.dataset.k ? -sortDir : -1; sortKey = th.dataset.k; drawTable(); });
   $('#tbl').querySelectorAll('tr[data-c]').forEach(tr => tr.onclick = () => { setItem(tr.dataset.c); scrollTo({top:0, behavior:'smooth'}); });
@@ -281,16 +283,16 @@ function drawTable() {
 async function loadTxn() {
   const rows = await api('/api/transactions?item=' + encodeURIComponent(st.item));
   $('#txnTbl').innerHTML = '<tr><th>Date</th><th class="l">Type</th><th class="l">Item</th><th>Qty</th><th>Unit price</th><th>Total</th><th></th></tr>' +
-    rows.map(r => `<tr><td>${r.date}</td><td class="l"><span class="pill">${r.type}</span></td><td class="l">${r.item_code}</td><td>${r.qty}</td><td>${inr(r.price)}</td><td>${inr(r.qty*r.price)}</td>
+    rows.map(r => `<tr><td>${r.date}</td><td class="l"><span class="pill">${r.type}</span></td><td class="l">${esc(r.item_code)}</td><td>${r.qty}</td><td>${inr(r.price)}</td><td>${inr(r.qty*r.price)}</td>
       <td><button class="del" title="Delete" data-k="${r.type==='sale'?'sales':'purchases'}" data-id="${r.id}">✕</button></td></tr>`).join('');
   $('#txnTbl').querySelectorAll('.del').forEach(b => b.onclick = async () => {
-    if (confirm('Delete this entry?')) { await api(`/api/${b.dataset.k}/${b.dataset.id}`, {method:'DELETE'}); loadTxn(); refreshItems(); } });
+    if (confirm('Delete this entry?')) { const r = await api(`/api/${b.dataset.k}/${b.dataset.id}`, {method:'DELETE'}); if (r.error) alert(r.error); loadTxn(); refreshItems(); } });
 }
 
 /* ---------- entry forms ---------- */
 function wire(formId, msgId, url) {
   const f = $(formId), m = $(msgId);
-  f.date && (f.date.value = new Date(Date.now() - 864e5).toISOString().slice(0, 10)); // default: yesterday
+  f.date && (f.date.value = localDay(Date.now() - 864e5)); // default: yesterday
   f.onsubmit = async e => { e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
     if (f.item_code.list && !items.some(i => i.item_code === body.item_code.trim())) {
@@ -302,7 +304,7 @@ function wire(formId, msgId, url) {
 }
 async function refreshItems() {
   items = await api('/api/items');
-  $('#itemList').innerHTML = items.map(i => `<option value="${i.item_code}">${i.name} (stock ${i.stock})</option>`).join('');
+  $('#itemList').innerHTML = items.map(i => `<option value="${esc(i.item_code)}">${esc(i.name)} (stock ${i.stock})</option>`).join('');
 }
 function setItem(code) { st.item = code; $('#item').value = code; loadDash(); }
 

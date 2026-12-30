@@ -1,0 +1,5 @@
+{
+  "appId": "local.inventory.tracker",
+  "appName": "Inventory Tracker",
+  "webDir": "../mobile"
+}

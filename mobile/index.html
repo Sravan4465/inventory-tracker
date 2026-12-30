@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inventory Tracker</title>
+<meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101115" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root { color-scheme:light; --bg:#f6f7fb; --surface:#fff; --tint:#e3edfc; --border:#dfe1e8; --grid:#eceef3; --text:#14151a; --text2:#4c4f5a; --muted:#7c7f8a; --s1:#2a78d6; --s2:#eb6834; --good:#0a7d3c; --bad:#c62828; --accent:#1f66c1; --on:#fff; }
+@media (prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#101115; --surface:#1a1c22; --tint:#22344f; --border:#30333c; --grid:#272a32; --text:#f2f3f7; --text2:#c2c5d0; --muted:#8e919d; --s1:#3987e5; --s2:#d95926; --good:#3fb96f; --bad:#ef6b6b; --accent:#8ab8f5; --on:#0b1f3a; } }
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 Roboto,system-ui,sans-serif; overscroll-behavior-y:none; -webkit-user-select:none; user-select:none; }
+input { -webkit-user-select:text; user-select:text; }
+.hidden { display:none !important; }
+header { position:sticky; top:0; z-index:7; background:var(--bg); display:flex; align-items:center; justify-content:space-between; gap:12px; padding:calc(10px + env(safe-area-inset-top)) 16px 10px; }
+h1 { font-size:22px; font-weight:500; margin:0; }
+h2 { font-size:15px; font-weight:600; margin:0 0 8px; }
+main { max-width:640px; margin:0 auto; padding:0 12px calc(160px + env(safe-area-inset-bottom)); }
+button, select, input { font:inherit; color:inherit; }
+button { cursor:pointer; }
+select, input { width:100%; min-height:52px; padding:0 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface); font-size:16px; }
+select:focus, input:focus { outline:2px solid var(--accent); border-color:transparent; }
+header select { width:auto; min-height:40px; border-radius:20px; border:0; background:var(--tint); font-size:14px; font-weight:500; }
+.sub { color:var(--muted); font-size:12px; margin:0 4px 10px; }
+.card { background:var(--surface); border-radius:20px; padding:16px; margin-bottom:12px; box-shadow:0 1px 2px #0000000f; }
+.hero { background:var(--tint); }
+.hero .v { font-size:36px; font-weight:600; }
+.kpis { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+.kpis .card { margin:0; padding:14px; } .kpis .hero, .kpis .card:last-child:nth-child(even) { grid-column:1/-1; }
+.l { color:var(--text2); font-size:13px; } .kpis .v:not(.hero .v) { font-size:22px; font-weight:600; } .v { font-variant-numeric:tabular-nums; }
+.d { font-size:12px; color:var(--muted); } .up { color:var(--good); } .down, .low { color:var(--bad); }
+.seg { display:flex; border:1px solid var(--border); border-radius:22px; overflow:hidden; margin-bottom:12px; }
+.seg button { flex:1; min-height:40px; border:0; background:none; color:var(--text2); font-size:14px; }
+.seg button.on { background:var(--tint); color:var(--text); font-weight:600; }
+.legend { display:flex; gap:14px; font-size:12px; color:var(--text2); margin-bottom:6px; }
+.legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; }
+.chart svg { display:block; width:100%; height:auto; overflow:visible; } .chart text { fill:var(--muted); font-size:11px; }
+.tt { position:fixed; pointer-events:none; background:var(--surface); border:1px solid var(--border); box-shadow:0 4px 14px #0003; border-radius:10px; padding:8px 10px; font-size:12px; display:none; z-index:9; }
+.tt b { display:block; } .tt span { display:flex; justify-content:space-between; gap:16px; }
+.listhead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:18px 4px 8px; } .listhead h2 { margin:0; } .listhead select { width:auto; min-height:40px; font-size:14px; }
+.row { display:flex; align-items:center; gap:12px; width:100%; text-align:left; background:var(--surface); border:0; padding:12px 14px; min-height:68px; border-bottom:1px solid var(--grid); }
+.list > .row:first-child { border-radius:20px 20px 0 0; } .list > .row:last-child { border-radius:0 0 20px 20px; border:0; } .list > .row:only-child { border-radius:20px; }
+.av { flex:none; width:40px; height:40px; border-radius:50%; background:var(--tint); display:grid; place-items:center; font-weight:600; }
+.grow { flex:1; min-width:0; } .grow b { display:block; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .grow span { font-size:12px; color:var(--muted); }
+.end { text-align:right; font-variant-numeric:tabular-nums; } .end b { display:block; font-weight:600; } .end span { font-size:12px; color:var(--muted); } .end span.low { color:var(--bad); font-weight:600; }
+.del { border:0; background:none; color:var(--muted); min-width:36px; min-height:44px; }
+.empty { text-align:center; color:var(--muted); padding:28px 12px; }
+.chip { border:0; border-radius:20px; background:var(--tint); min-height:40px; padding:0 14px; margin-bottom:12px; }
+form { display:grid; grid-template-columns:1fr 1fr; gap:14px 10px; } form .wide { grid-column:1/-1; }
+label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--text2); }
+.btn { display:block; width:100%; min-height:52px; border:0; border-radius:26px; background:var(--accent); color:var(--on); font-weight:600; margin-bottom:10px; }
+.btn.alt { background:var(--tint); color:var(--text); } form .btn { margin:4px 0 0; }
+.msg { min-height:18px; margin-top:10px; font-size:13px; color:var(--bad); }
+.toast { position:fixed; left:16px; right:16px; bottom:calc(92px + env(safe-area-inset-bottom)); background:var(--text); color:var(--bg); border-radius:10px; padding:14px 16px; z-index:10; }
+.fab { position:fixed; right:16px; bottom:calc(92px + env(safe-area-inset-bottom)); z-index:8; border:0; border-radius:18px; background:var(--accent); color:var(--on); min-height:56px; padding:0 20px; font-weight:600; box-shadow:0 4px 12px #0004; }
+nav { position:fixed; left:0; right:0; bottom:0; z-index:8; display:flex; background:var(--surface); border-top:1px solid var(--grid); padding:8px 0 calc(8px + env(safe-area-inset-bottom)); }
+nav button { flex:1; border:0; background:none; font-size:12px; color:var(--text2); display:flex; flex-direction:column; align-items:center; gap:3px; }
+nav svg { width:56px; height:30px; padding:4px 17px; border-radius:15px; fill:currentColor; }
+nav button.on { color:var(--text); font-weight:600; } nav button.on svg { background:var(--tint); }
+</style>
+</head>
+<body>
+<header><h1 id="title">Dashboard</h1>
+  <select id="period" aria-label="Date range">
+    <option value="yesterday">Yesterday</option><option value="last7">Last 7 days</option><option value="last30" selected>Last 30 days</option>
+    <option value="last_month">Last month</option><option value="last90">Last 90 days</option><option value="all">All time</option>
+  </select></header>
+<main>
+  <section id="dash">
+    <button class="chip hidden" id="clearItem"></button>
+    <div class="sub" id="rangeLabel"></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="seg" id="group"><button data-g="day" class="on">Daily</button><button data-g="week">Weekly</button><button data-g="month">Monthly</button></div>
+    <div class="card"><h2>Revenue and profit</h2><div class="legend"><span><i style="background:var(--s1)"></i>Revenue</span><span><i style="background:var(--s2)"></i>Profit</span></div><div class="chart" id="chTime"></div></div>
+    <div class="card"><h2>Purchase spend</h2><div class="chart" id="chBuy"></div></div>
+    <div class="listhead"><h2>Items</h2><select id="sort" aria-label="Sort items"><option value="profit">Top profit</option><option value="revenue">Top revenue</option><option value="days_cover">Running out first</option><option value="name">Name</option></select></div>
+    <div class="list" id="itemCards"></div>
+  </section>
+
+  <section id="entry" class="hidden">
+    <div class="seg" id="kind"><button data-k="fSale" class="on">Sale</button><button data-k="fPur">Purchase</button><button data-k="fItem">New item</button></div>
+    <div class="card">
+      <form id="fSale"><label class="wide">Item code<input name="item_code" list="itemList" required placeholder="Type to search" autocomplete="off"></label>
+        <label class="wide">Date<input type="date" name="date" required></label>
+        <label>Quantity<input type="number" inputmode="numeric" name="quantity" min="1" required></label>
+        <label>Unit price (₹)<input type="number" inputmode="decimal" name="price" min="0" step="0.01" required></label>
+        <button class="btn wide">Save sale</button></form>
+      <form id="fPur" class="hidden"><label class="wide">Item code<input name="item_code" list="itemList" required placeholder="Type to search" autocomplete="off"></label>
+        <label class="wide">Date<input type="date" name="date" required></label>
+        <label>Quantity<input type="number" inputmode="numeric" name="quantity" min="1" required></label>
+        <label>Unit cost (₹)<input type="number" inputmode="decimal" name="price" min="0" step="0.01" required></label>
+        <button class="btn wide">Save purchase</button></form>
+      <form id="fItem" class="hidden"><label class="wide">Item code<input name="item_code" required placeholder="SKU-4001"></label>
+        <label class="wide">Name<input name="name" required></label><label class="wide">Category<input name="category" placeholder="General"></label>
+        <button class="btn wide">Add item</button></form>
+      <div class="msg" id="msg"></div>
+    </div>
+  </section>
+
+  <section id="txn" class="hidden"><div class="sub">Latest 200 entries</div><div class="list" id="txnList"></div></section>
+
+  <section id="data" class="hidden">
+    <div class="card"><h2>Your data</h2><p id="storageNote">Your data is stored only on this phone. Save a backup file regularly: uninstalling the app or clearing Chrome's site data erases everything.</p>
+      <button class="btn" id="backup">Save backup file</button><button class="btn alt" id="restoreBtn">Restore from file</button><button class="btn alt" id="undo">Undo last delete or restore</button>
+      <input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>
+  </section>
+</main>
+<button class="fab" id="fab">＋ Add</button>
+<nav id="tabs">
+  <button data-t="dash" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg>Dashboard</button>
+  <button data-t="txn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v2H4zm0 5h2v2H4zm0 5h2v2H4zM8 6h12v2H8zm0 5h12v2H8zm0 5h12v2H8z"/></svg>Transactions</button>
+  <button data-t="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"/></svg>Backup</button>
+</nav>
+<div class="toast hidden" id="toast"></div>
+<datalist id="itemList"></datalist>
+<div class="tt" id="tt"></div>
+
+<script src="core.js"></script>
+<script src="store.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const st = { period:'last30', group:'day', item:'' };
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+const pct = n => (n*100).toFixed(1) + '%';
+const api = Store.api;
+const qs = () => `period=${st.period}&item=${encodeURIComponent(st.item)}&group=${st.group}`;
+const day = d => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
+let items = [], itemStats = [];
+
+/* ---------- tooltip ---------- */
+const tt = $('#tt');
+function showTT(e, html) { tt.innerHTML = html; tt.style.display = 'block';
+  const w = tt.offsetWidth; tt.style.left = Math.min(e.clientX + 14, innerWidth - w - 8) + 'px'; tt.style.top = (e.clientY + 14) + 'px'; }
+const hideTT = () => tt.style.display = 'none';
+
+/* ---------- tiny SVG chart helpers ---------- */
+function niceMax(v) { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); const m = [1,2,2.5,5,10].find(x => x*p >= v); return m*p; }
+const short = n => Math.abs(n) >= 1e5 ? (n/1e5).toFixed(1).replace(/\.0$/,'') + 'L' : Math.abs(n) >= 1e3 ? (n/1e3).toFixed(0) + 'k' : Math.round(n);
+const fmtB = b => st.group === 'month' ? b.slice(0,7) : b.slice(5);
+
+function frame(W, H, ml, mt, mr, mb, ymax) {
+  const iw = W-ml-mr, ih = H-mt-mb; let g = '';
+  for (let i = 0; i <= 4; i++) { const y = mt + ih - ih*i/4;
+    g += `<line x1="${ml}" x2="${W-mr}" y1="${y}" y2="${y}" stroke="var(--grid)"/><text x="${ml-6}" y="${y+4}" text-anchor="end">${short(ymax*i/4)}</text>`; }
+  return { iw, ih, g };
+}
+
+function lineChart(el, rows, series) {
+  if (!rows.length) { el.innerHTML = '<div class="sub">No data in this range.</div>'; return; }
+  const W = Math.min(560, el.clientWidth || 560), H = 240, ml = 44, mt = 8, mr = 10, mb = 24;
+  const ymax = niceMax(Math.max(...rows.flatMap(r => series.map(s => r[s.k]))));
+  const { iw, ih, g } = frame(W, H, ml, mt, mr, mb, ymax);
+  const X = i => ml + (rows.length === 1 ? iw/2 : iw*i/(rows.length-1)), Y = v => mt + ih - ih*v/ymax;
+  let svg = g;
+  const step = Math.ceil(rows.length / Math.max(3, Math.floor(W / 80)));
+  rows.forEach((r, i) => { if (i % step === 0) svg += `<text x="${X(i)}" y="${H-6}" text-anchor="middle">${fmtB(r.bucket)}</text>`; });
+  series.forEach(s => {
+    svg += `<polyline fill="none" stroke="${s.c}" stroke-width="2" stroke-linejoin="round" points="${rows.map((r,i) => X(i)+','+Y(r[s.k])).join(' ')}"/>`;
+    const last = rows.length - 1; // direct label at the line end
+    svg += `<circle cx="${X(last)}" cy="${Y(rows[last][s.k])}" r="4" fill="${s.c}" stroke="var(--surface)" stroke-width="2"/>`;
+  });
+  svg += `<line id="xh" y1="${mt}" y2="${mt+ih}" stroke="var(--muted)" stroke-dasharray="3 3" style="display:none"/>
+          <rect x="${ml}" y="${mt}" width="${iw}" height="${ih}" fill="transparent" id="hit"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+  const xh = el.querySelector('#xh'), hit = el.querySelector('#hit'), box = el.querySelector('svg');
+  hit.onmousemove = e => {
+    const r = box.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(rows.length-1, Math.round((x-ml)/iw*(rows.length-1))));
+    xh.setAttribute('x1', X(i)); xh.setAttribute('x2', X(i)); xh.style.display = '';
+    showTT(e, `<b>${rows[i].bucket}</b>` + series.map(s => `<span><span><i style="display:inline-block;width:8px;height:8px;background:${s.c};border-radius:2px;margin-right:6px"></i>${s.n}</span><b style="margin:0">${inr(rows[i][s.k])}</b></span>`).join(''));
+  };
+  hit.onmouseleave = () => { xh.style.display = 'none'; hideTT(); };
+}
+
+function barChart(el, rows, color, tipFn) { // rows: [{label, value, color?}]
+  if (!rows.length) { el.innerHTML = '<div class="sub">No data in this range.</div>'; return; }
+  const W = Math.min(560, el.clientWidth || 560), H = 240, ml = 44, mt = 8, mr = 10, mb = 24;
+  const ymax = niceMax(Math.max(...rows.map(r => r.value), 0)); const { iw, ih, g } = frame(W, H, ml, mt, mr, mb, ymax);
+  const slot = iw / rows.length, bw = Math.max(1, Math.min(28, slot - 2));
+  let svg = g;
+  const step = Math.ceil(rows.length / Math.max(3, Math.floor(W / 56)));
+  rows.forEach((r, i) => {
+    const h = Math.max(0, ih * r.value / ymax), x = ml + slot*i + (slot-bw)/2, y = mt + ih - h;
+    const c = Math.min(4, h, bw/2);
+    if (h > 0) svg += `<path data-i="${i}" fill="${r.color || color}" d="M${x},${mt+ih} V${y+c} Q${x},${y} ${x+c},${y} H${x+bw-c} Q${x+bw},${y} ${x+bw},${y+c} V${mt+ih} Z"/>`;
+    svg += `<rect data-i="${i}" x="${ml+slot*i}" y="${mt}" width="${slot}" height="${ih}" fill="transparent"/>`;
+    if (i % step === 0) svg += `<text x="${x+bw/2}" y="${H-6}" text-anchor="middle">${r.label}</text>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+  el.querySelectorAll('rect[data-i]').forEach(n => {
+    n.onmousemove = e => showTT(e, tipFn(rows[+n.dataset.i])); n.onmouseleave = hideTT; });
+}
+
+/* ---------- dashboard ---------- */
+function delta(cur, prev) {
+  if (!prev) return '<span class="d">no earlier data</span>';
+  const ch = (cur - prev) / Math.abs(prev);
+  return `<span class="d ${ch > 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${Math.abs(ch*100).toFixed(1)}% vs previous</span>`;
+}
+
+async function loadDash() {
+  const [sum, ts, stats] = await Promise.all([api('/api/summary?' + qs()), api('/api/timeseries?' + qs()), api('/api/item-stats?' + qs())]);
+  const c = sum.current, p = sum.previous;
+  $('#rangeLabel').textContent = st.period === 'all' ? 'All entries up to today' : sum.range[0] === sum.range[1] ? day(sum.range[0]) : `${day(sum.range[0])} – ${day(sum.range[1])}`;
+  $('#clearItem').classList.toggle('hidden', !st.item);
+  $('#clearItem').textContent = `${st.item}  ✕`;
+  const k = (l, v, d, cls = '') => `<div class="card ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${d}</div>`;
+  $('#kpis').innerHTML =
+    k('Profit', inr(c.profit), delta(c.profit, p.profit), 'hero') +
+    k('Revenue', inr(c.revenue), delta(c.revenue, p.revenue)) +
+    k('Margin', pct(c.margin), `<span class="d">previous ${pct(p.margin)}</span>`) +
+    k('Units sold', c.units_sold.toLocaleString('en-IN'), delta(c.units_sold, p.units_sold)) +
+    k('Purchases', inr(c.purchase_spend), `<span class="d">${c.units_bought.toLocaleString('en-IN')} units</span>`) +
+    k('In stock', c.stock_units.toLocaleString('en-IN') + ' units', `<span class="d">worth ${inr(c.stock_value)}</span>`);
+
+  lineChart($('#chTime'), ts, [{k:'revenue', n:'Revenue', c:'var(--s1)'}, {k:'profit', n:'Profit', c:'var(--s2)'}]);
+  barChart($('#chBuy'), ts.map(r => ({label:fmtB(r.bucket), value:r.purchases, sold:r.units, b:r.bucket})), 'var(--s1)',
+    r => `<b>${r.b}</b><span><span>Purchase spend</span><b>${inr(r.value)}</b></span><span><span>Units sold</span><b>${r.sold}</b></span>`);
+  itemStats = stats;
+  drawItems();
+}
+
+function drawItems() {
+  const key = $('#sort').value, none = key === 'days_cover' ? Infinity : 0;
+  const rows = [...itemStats].sort((a, b) => key === 'name' ? a.name.localeCompare(b.name)
+    : key === 'days_cover' ? (a[key] ?? none) - (b[key] ?? none) : b[key] - a[key]);
+  $('#itemCards').innerHTML = rows.map(r => {
+    const low = r.days_cover != null && r.days_cover < 7;
+    return `<button class="row" data-c="${esc(r.item_code)}"><span class="av">${esc(r.name.slice(0, 1).toUpperCase())}</span>
+      <span class="grow"><b>${esc(r.name)}</b><span>${esc(r.item_code)} · ${r.stock} in stock · ${r.units_sold} sold</span></span>
+      <span class="end"><b class="${r.profit < 0 ? 'low' : ''}">${inr(r.profit)}</b><span class="${low ? 'low' : ''}">${low ? 'Reorder soon' : r.days_cover == null ? 'no sales' : r.days_cover + ' days left'}</span></span></button>`;
+  }).join('') || '<div class="row empty">No items yet. Tap ＋ Add, then New item.</div>';
+}
+
+/* ---------- transactions ---------- */
+async function loadTxn() {
+  const rows = await api('/api/transactions?item=' + encodeURIComponent(st.item));
+  $('#txnList').innerHTML = rows.map(r => {
+    const sale = r.type === 'sale', name = items.find(i => i.item_code === r.item_code)?.name || r.item_code;
+    return `<div class="row"><span class="av ${sale ? 'up' : ''}">${sale ? '↑' : '↓'}</span>
+      <span class="grow"><b>${esc(name)}</b><span>${sale ? 'Sale' : 'Purchase'} · ${day(r.date)}</span></span>
+      <span class="end"><b>${inr(r.qty * r.price)}</b><span>${r.qty} × ${inr(r.price)}</span></span>
+      <button class="del" aria-label="Delete" data-k="${sale ? 'sales' : 'purchases'}" data-id="${r.id}">✕</button></div>`;
+  }).join('') || '<div class="row empty">No entries yet.</div>';
+}
+
+/* ---------- screens ---------- */
+const TITLES = { dash:'Dashboard', entry:'Add', txn:'Transactions', data:'Backup' };
+function show(t) {
+  Object.keys(TITLES).forEach(s => $('#'+s).classList.toggle('hidden', s !== t));
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  $('#title').textContent = TITLES[t];
+  $('#period').classList.toggle('hidden', t !== 'dash');
+  $('#fab').classList.toggle('hidden', t === 'entry' || t === 'data');
+  hideTT(); scrollTo(0, 0);
+  if (t === 'dash') loadDash(); if (t === 'txn') loadTxn();
+}
+/* Android's back button returns to the dashboard instead of leaving the app. */
+function go(t) {
+  const now = history.state?.t || 'dash';
+  if (t === now) return show(t);
+  if (t === 'dash') return history.back();
+  history[now === 'dash' ? 'pushState' : 'replaceState']({ t }, ''); show(t);
+}
+addEventListener('popstate', e => show(e.state?.t || 'dash'));
+$('#tabs').onclick = e => { const b = e.target.closest('button'); if (b) go(b.dataset.t); };
+$('#fab').onclick = () => go('entry');
+
+/* ---------- entry forms ---------- */
+let toastTimer;
+function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2500); }
+function wire(formId, url, done) {
+  const f = $(formId), m = $('#msg');
+  if (f.date) f.date.value = Core.addDays(Core.today(), -1);
+  f.onsubmit = async e => { e.preventDefault();
+    const body = Object.fromEntries(new FormData(f));
+    body.item_code = body.item_code.trim();
+    if (f.item_code.list && !items.some(i => i.item_code === body.item_code)) { m.textContent = 'Unknown item code. Pick one from the list, or add it under New item.'; return; }
+    const r = await api(url, { method:'POST', body:JSON.stringify(body) });
+    m.textContent = r.error || '';
+    if (r.error) return;
+    if (f.quantity) { f.quantity.value = ''; f.price.value = ''; } else f.reset();
+    document.activeElement.blur(); toast(done); refreshItems(); };
+}
+$('#kind').onclick = e => { const k = e.target.dataset.k; if (!k) return;
+  document.querySelectorAll('#kind button').forEach(b => b.classList.toggle('on', b === e.target));
+  ['fSale','fPur','fItem'].forEach(f => $('#'+f).classList.toggle('hidden', f !== k)); $('#msg').textContent = ''; };
+
+async function refreshItems() {
+  items = await api('/api/items');
+  $('#itemList').innerHTML = items.map(i => `<option value="${esc(i.item_code)}">${esc(i.name)} (stock ${i.stock})</option>`).join('');
+}
+
+/* ---------- wiring ---------- */
+$('#period').onchange = e => { st.period = e.target.value; loadDash(); };
+$('#group').onclick = e => { const g = e.target.dataset.g; if (!g) return; st.group = g;
+  document.querySelectorAll('#group button').forEach(b => b.classList.toggle('on', b === e.target)); loadDash(); };
+$('#sort').onchange = drawItems;
+$('#itemCards').onclick = e => { const r = e.target.closest('[data-c]'); if (!r) return; st.item = r.dataset.c; scrollTo(0, 0); loadDash(); };
+$('#clearItem').onclick = () => { st.item = ''; loadDash(); };
+$('#txnList').onclick = async e => { const b = e.target.closest('.del'); if (!b || !confirm('Delete this entry?')) return;
+  const r = await api(`/api/${b.dataset.k}/${b.dataset.id}`, { method:'DELETE' });
+  if (r.error) alert(r.error); else toast('Deleted. You can undo it under Backup.');
+  await refreshItems(); loadTxn(); };
+wire('#fPur', '/api/purchases', 'Purchase saved'); wire('#fSale', '/api/sales', 'Sale saved'); wire('#fItem', '/api/items', 'Item added');
+
+/* ---------- backup and offline ---------- */
+$('#backup').onclick = async () => {
+  if (Store.native) {  // the browser download below does not work inside an APK
+    try { alert('Saved to ' + await Store.saveFile()); } catch (e) { alert('Backup failed: ' + e.message); }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(await Store.read())], { type:'application/json' }));
+  a.download = `inventory-${Core.today()}.json`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('#restoreBtn').onclick = () => $('#restoreFile').click();
+$('#restoreFile').onchange = async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    const data = Core.parseBackup(JSON.parse(await file.text()));
+    if (!confirm(`Replace everything on this phone with ${data.items.length} items, ${data.purchases.length} purchases and ${data.sales.length} sales?`)) return;
+    await Store.restore(data); st.item = ''; await refreshItems(); toast('Restored');
+  } catch (err) { alert(err.message); }
+};
+$('#undo').onclick = async () => {
+  if (!confirm('Go back to how the data was before the last delete or restore? Entries added since then are removed.')) return;
+  if (await Store.undo()) { await refreshItems(); toast('Undone'); } else alert('Nothing to undo.');
+};
+addEventListener('scroll', hideTT, { passive:true });
+if (Store.native) $('#storageNote').textContent = 'Your data is stored only on this phone. After every change a backup is saved in Documents/InventoryTracker. Copy it off the phone now and then, in case the phone is lost.';
+else {
+  if (navigator.storage?.persist) navigator.storage.persist();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+}
+history.replaceState({ t:'dash' }, '');
+refreshItems().then(loadDash);
+</script>
+</body>
+</html>

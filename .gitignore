@@ -10,6 +10,12 @@ __pycache__/
 *.db-shm
 backups/
 
+# Android build
+android-app/node_modules/
+android-app/android/
+*.keystore
+*.p12
+
 # OS / editor
 .DS_Store
 .vscode/

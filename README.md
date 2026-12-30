@@ -48,10 +48,48 @@ If it does nothing:
 - **Windows:** if SmartScreen blocks it, click "More info" > "Run anyway".
 - Delete any `.venv` folder that came with the zip, then try again. The uv steps above always work.
 
+## Android phone app
+The `mobile/` folder is a separate version that installs on an Android phone and keeps its data **on the phone** (IndexedDB). It works offline and does not sync with the computer version.
+
+**Install (one time).** Android only installs web apps from an `https://` address (or `localhost`).
+1. Upload the contents of `mobile/` to any static HTTPS host (for example GitHub Pages or Netlify). Only the app's code is uploaded, never your data.
+2. Open that address in Chrome on the phone.
+3. Menu (⋮) > **Add to Home screen** > **Install**.
+
+To try it without hosting: run `python3 -m http.server 8000 --bind 127.0.0.1 --directory mobile`, connect the phone by USB with USB debugging on, open `chrome://inspect` on the computer, forward port 8000 to `localhost:8000`, then open `http://localhost:8000` on the phone.
+
+**Using it.** Tap **＋ Add** to record a sale, purchase or new item. Tap an item on the Dashboard to see only that item.
+
+**Backups.** Nothing is backed up automatically. Use **Backup > Save backup file** often and copy the file off the phone. Uninstalling the app or clearing Chrome's site data erases the data.
+
+**Move data from the computer.** In the computer app choose **Transactions > Download for phone app**, send the file to the phone, then use **Backup > Restore from file**. This replaces what is on the phone.
+
+**After changing app files,** change `VERSION` in `mobile/sw.js`, upload again, then close and reopen the app twice.
+
+## Android APK
+The APK is the phone app packaged with Capacitor. Data is stored in SQLite inside the app. After every change a backup is also written to `Documents/InventoryTracker/`, which stays after uninstalling. Needs Android 11 or newer for the backup file.
+
+It is built on GitHub Actions (`.github/workflows/apk.yml`), so nothing needs installing on your computer.
+
+**One time: create the signing key** (uses `openssl`, already on a Mac). Keep the `.p12` file somewhere safe: if you lose it, a new APK cannot be installed over the old one without erasing the app's data.
+
+    openssl req -x509 -newkey rsa:2048 -nodes -days 10000 -subj "/CN=Inventory Tracker" -keyout key.pem -out cert.pem
+    openssl pkcs12 -export -name androiddebugkey -inkey key.pem -in cert.pem -passout pass:android -out inventory.p12
+    base64 -i inventory.p12 | pbcopy
+    rm key.pem cert.pem
+
+In the GitHub repository, open **Settings > Secrets and variables > Actions** and add a secret named `KEYSTORE_BASE64` with the copied text.
+
+**Build:** push the code, then **Actions > Build APK > Run workflow**. Download `inventory-apk`, unzip it, copy `app-debug.apk` to the phone and open it. Allow "install unknown apps" when asked. Install later versions over the old one; do not uninstall first.
+
+**Restore:** in the app choose **Backup > Restore from file** and pick the newest file in `Documents/InventoryTracker`.
+
+This is a debug build, meant for your own phone, not for the Play Store.
+
 ## Using it
 1. The app starts empty. **Add entry > New item**: create each item (code, name, category).
 2. **Add entry > Record a purchase** when stock comes in.
-3. **Add entry > Record a sale** when you sell. A sale larger than the stock on hand is rejected, so enter the purchase first.
+3. **Add entry > Record a sale** when you sell. A sale larger than the stock available on its date is rejected, so enter the purchase first. A purchase whose units are already sold cannot be deleted until those sales are.
 4. Open the **Dashboard** to see sales, profit and stock. **Transactions** lists entries, lets you delete mistakes, and has the backup download links.
 
 ## Your data and backups

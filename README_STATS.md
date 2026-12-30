@@ -57,7 +57,7 @@ One row per item. Click a header to sort, click a row to filter the dashboard to
 | **Bought** | Units purchased in the range. |
 | **Stock** | Units on hand right now. |
 | **Stock value** | Stock × current average cost. |
-| **Days cover** | Stock ÷ average units sold per day in the range. Shows "—" if nothing sold in the range. Red when under 7. |
+| **Days cover** | Stock ÷ average units sold per day in the range (counted from the item's first entry, if that is later than the range start). Shows "—" if nothing sold in the range. Red when under 7. |
 
 ## Things to keep in mind
 - **Stock, Stock value and Days cover are "right now" numbers.** Changing the date range does not change Stock, but it does change Days cover, because the sales pace comes from the range.

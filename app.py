@@ -58,14 +58,29 @@ def ledger(con, item=None):
     for r in con.execute(q.format(w=w), args):
         c = r["item_code"]
         if r["kind"] == 0:
-            total = qty[c] * avg[c] + r["q"] * r["p"]
+            if qty[c] <= 0:  # nothing on hand (or bad history): the new price is the average
+                avg[c] = r["p"]
+            else:
+                avg[c] = (qty[c] * avg[c] + r["q"] * r["p"]) / (qty[c] + r["q"])
             qty[c] += r["q"]
-            avg[c] = total / qty[c]
         else:
             qty[c] -= r["q"]
             sales.append({"item_code": c, "date": r["d"], "qty": r["q"],
                           "revenue": r["q"] * r["p"], "cogs": r["q"] * avg[c]})
     return sales, dict(qty), {c: qty[c] * avg[c] for c in qty}
+
+
+def lowest_stock(con, item, since):
+    """Lowest stock level of an item from `since` onwards. Purchases count before same-day sales."""
+    running, lowest = 0, None
+    for r in con.execute(
+            "SELECT date_of_purchase d, quantity q, 0 kind FROM purchases WHERE item_code=? "
+            "UNION ALL SELECT date_of_sold, -quantity_sold, 1 FROM sales WHERE item_code=? ORDER BY d, kind", (item, item)):
+        running += r["q"]
+        if r["d"] >= since:
+            lowest = running if lowest is None else min(lowest, running)
+    # nothing on or after `since`: the level is whatever was left before it
+    return running if lowest is None else min(lowest, running)
 
 
 def bucket(d, group):
@@ -155,18 +170,23 @@ def item_stats():
         names = {r["item_code"]: dict(r) for r in con.execute("SELECT * FROM items")}
         bought = {r["item_code"]: r["q"] for r in con.execute(
             "SELECT item_code, SUM(quantity) q FROM purchases WHERE date_of_purchase BETWEEN ? AND ? GROUP BY item_code", (a, b))}
+        first = dict(con.execute(
+            "SELECT item_code, MIN(d) FROM (SELECT item_code, date_of_purchase d FROM purchases "
+            "UNION ALL SELECT item_code, date_of_sold FROM sales) GROUP BY item_code").fetchall())
     agg = defaultdict(lambda: {"units_sold": 0, "revenue": 0.0, "cogs": 0.0})
     for s in sales:
         if a <= s["date"] <= b:
             g = agg[s["item_code"]]
             g["units_sold"] += s["qty"]; g["revenue"] += s["revenue"]; g["cogs"] += s["cogs"]
-    days = max(1, (datetime.strptime(b, "%Y-%m-%d") - datetime.strptime(a, "%Y-%m-%d")).days + 1)
+    end = min(b, date.today().isoformat())
     rows = []
     only = request.args.get("item") or None
     for c, meta in names.items():
         if only and c != only:
             continue
         g = agg[c]; rev = g["revenue"]
+        start = max(a, first.get(c, a))  # don't average over days before the item's first entry
+        days = max(1, (date.fromisoformat(end) - date.fromisoformat(start)).days + 1)
         daily = g["units_sold"] / days
         rows.append({**meta, **g, "profit": rev - g["cogs"], "margin": (rev - g["cogs"]) / rev if rev else 0,
                      "units_bought": bought.get(c, 0), "stock": stock.get(c, 0), "stock_value": value.get(c, 0),
@@ -212,11 +232,11 @@ def add_purchase():
 def add_sale():
     try:
         c, d, q, p = _validate(request.get_json())
-        with db.connect() as con:
-            _, stock, _ = ledger(con, c)
-            if stock.get(c, 0) < q:
-                raise ValueError(f"Only {stock.get(c, 0)} units of {c} in stock")
+        with db.connect() as con:  # raising rolls the insert back
             con.execute("INSERT INTO sales (item_code,date_of_sold,quantity_sold,sold_price) VALUES (?,?,?,?)", (c, d, q, p))
+            low = lowest_stock(con, c, d)
+            if low < 0:
+                raise ValueError(f"Only {max(0, low + q)} units of {c} available to sell on {d}")
     except Exception as e:
         return jsonify(error=str(e)), 400
     return jsonify(ok=True)
@@ -226,8 +246,14 @@ def add_sale():
 def delete(kind, rid):
     if kind not in ("purchases", "sales"):
         return jsonify(error="bad kind"), 404
-    with db.connect() as con:
-        con.execute(f"DELETE FROM {kind} WHERE id=?", (rid,))
+    try:
+        with db.connect() as con:  # raising rolls the delete back
+            row = con.execute(f"SELECT * FROM {kind} WHERE id=?", (rid,)).fetchone()
+            con.execute(f"DELETE FROM {kind} WHERE id=?", (rid,))
+            if row and kind == "purchases" and lowest_stock(con, row["item_code"], row["date_of_purchase"]) < 0:
+                raise ValueError("Some of these units are already sold. Delete those sales first.")
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
     return jsonify(ok=True)
 
 
@@ -246,6 +272,16 @@ def export_zip():
     buf.seek(0)
     return send_file(buf, mimetype="application/zip", as_attachment=True,
                      download_name=f"inventory-export-{date.today()}.zip")
+
+
+@app.get("/api/export.json")
+def export_json():
+    """All data in the format the phone app imports."""
+    with db.connect() as con:
+        data = {t: [dict(r) for r in con.execute(f"SELECT * FROM {t}")] for t in ("items", "purchases", "sales")}
+    resp = jsonify(app="inventory-tracker", version=1, **data)
+    resp.headers["Content-Disposition"] = f"attachment; filename=inventory-{date.today()}.json"
+    return resp
 
 
 @app.get("/api/export.db")
