@@ -60,9 +60,9 @@ To try it without hosting: run `python3 -m http.server 8000 --bind 127.0.0.1 --d
 
 **Using it.** Tap **＋ Add** to record a sale, purchase or new item. Tick one or more items in the Dashboard's item list (or tap an item's card) to see only their combined figures and charts. Choose **Custom range** in the date dropdown to set your own From and To dates. The Dashboard highlights what is running out, and the **Forecast** tab lists every item, most urgent first: days left and run-out date at the average daily sales of the last 30 days, and how many to reorder to cover the next 30.
 
-**Backups.** Nothing is backed up automatically. Use **Backup > Save backup file** often and copy the file off the phone. Uninstalling the app or clearing Chrome's site data erases the data.
+**Backups.** Nothing is backed up automatically. Use **Settings > Save backup file** often and copy the file off the phone. Uninstalling the app or clearing Chrome's site data erases the data.
 
-**Move data from the computer.** In the computer app choose **Transactions > Download for phone app**, send the file to the phone, then use **Backup > Restore from file**. This replaces what is on the phone.
+**Move data from the computer.** In the computer app choose **Transactions > Download for phone app**, send the file to the phone, then use **Settings > Restore from file**. This replaces what is on the phone.
 
 **After changing app files,** change `VERSION` in `mobile/sw.js`, upload again, then close and reopen the app twice.
 
@@ -82,9 +82,11 @@ In the GitHub repository, open **Settings > Secrets and variables > Actions** an
 
 **Build:** push the code, then **Actions > Build APK > Run workflow**. Download `inventory-apk`, unzip it, copy `app-debug.apk` to the phone and open it. Allow "install unknown apps" when asked. Install later versions over the old one; do not uninstall first.
 
-**Restore:** in the app choose **Backup > Restore from file** and pick the newest file in `Documents/InventoryTracker`.
+**Restore:** in the app choose **Settings > Restore from file** and pick the newest file in `Documents/InventoryTracker`.
 
 This is a debug build, meant for your own phone, not for the Play Store.
+
+**Light or dark:** choose under **Settings > Appearance**. Auto follows the phone.
 
 ## Sharing between phones (Google Sheet)
 Several people can use one set of data, kept in a Google Sheet in your Drive. It is free with a personal Google account, within Google's [daily limits](https://developers.google.com/apps-script/guides/services/quotas). Viewing works offline (last synced data); adding and deleting need internet.
@@ -97,7 +99,7 @@ Several people can use one set of data, kept in a Google Sheet in your Drive. It
 5. **Deploy > New deployment > Web app**. Execute as **Me**, who has access **Anyone**. Copy the address ending in `/exec`.
 6. Your key is in the `users` tab of the sheet.
 
-**Connect a phone:** **Backup > Share with others**, enter the address and the key. If the sheet is empty, you are offered to copy that phone's data into it.
+**Connect a phone:** **Settings > Share with others**, enter the address and the key. If the sheet is empty, you are offered to copy that phone's data into it.
 
 **Roles.** An **admin** (you) sees and does everything. A **seller** sees stock quantities and their own sales, and can add sales and delete their own. Purchases, costs and profit are never sent to a seller's phone. The role is in the `role` column of the `users` tab.
 

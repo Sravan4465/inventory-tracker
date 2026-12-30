@@ -8,9 +8,11 @@
 <meta name="theme-color" content="#101115" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
+<script>try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
 <style>
 :root { color-scheme:light; --bg:#f6f7fb; --surface:#fff; --tint:#e3edfc; --border:#dfe1e8; --grid:#eceef3; --text:#14151a; --text2:#4c4f5a; --muted:#7c7f8a; --s1:#2a78d6; --s2:#eb6834; --good:#0a7d3c; --bad:#c62828; --accent:#1f66c1; --on:#fff; }
-@media (prefers-color-scheme:dark) { :root { color-scheme:dark; --bg:#101115; --surface:#1a1c22; --tint:#22344f; --border:#30333c; --grid:#272a32; --text:#f2f3f7; --text2:#c2c5d0; --muted:#8e919d; --s1:#3987e5; --s2:#d95926; --good:#3fb96f; --bad:#ef6b6b; --accent:#8ab8f5; --on:#0b1f3a; } }
+@media (prefers-color-scheme:dark) { :root:not([data-theme=light]) { color-scheme:dark; --bg:#101115; --surface:#1a1c22; --tint:#22344f; --border:#30333c; --grid:#272a32; --text:#f2f3f7; --text2:#c2c5d0; --muted:#8e919d; --s1:#3987e5; --s2:#d95926; --good:#3fb96f; --bad:#ef6b6b; --accent:#8ab8f5; --on:#0b1f3a; } }
+:root[data-theme=dark] { color-scheme:dark; --bg:#101115; --surface:#1a1c22; --tint:#22344f; --border:#30333c; --grid:#272a32; --text:#f2f3f7; --text2:#c2c5d0; --muted:#8e919d; --s1:#3987e5; --s2:#d95926; --good:#3fb96f; --bad:#ef6b6b; --accent:#8ab8f5; --on:#0b1f3a; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 Roboto,system-ui,sans-serif; overscroll-behavior-y:none; -webkit-user-select:none; user-select:none; }
 input { -webkit-user-select:text; user-select:text; }
@@ -122,6 +124,8 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
   <section id="txn" class="hidden"><div class="sub" id="txnLabel"></div><div class="list" id="txnList"></div></section>
 
   <section id="data" class="hidden">
+    <div class="card"><h2>Appearance</h2>
+      <div class="seg" id="theme" style="margin:0"><button data-theme="">Auto</button><button data-theme="light">Light</button><button data-theme="dark">Dark</button></div></div>
     <div class="card"><h2>Share with others</h2>
       <p id="sharedStatus"></p>
       <form id="fShare"><label class="wide">Web app address<input name="url" type="url" required placeholder="https://script.google.com/…/exec" autocomplete="off"></label>
@@ -139,7 +143,7 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
   <button data-t="stock" class="admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-7v5h2V4h-9v2h5l-5 5-4-4-7.500 7.500z"/></svg>Forecast</button>
   <button data-t="mine" class="seller-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zm1 6h16v10H4zm5 2v2h6v-2z"/></svg>Stock</button>
   <button data-t="txn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v2H4zm0 5h2v2H4zm0 5h2v2H4zM8 6h12v2H8zm0 5h12v2H8zm0 5h12v2H8z"/></svg>Transactions</button>
-  <button data-t="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"/></svg>Backup</button>
+  <button data-t="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h10v2H3zm12-2h2v2h4v2h-4v2h-2zM3 16h4v2H3zm6-2h2v2h10v2H11v2H9z"/></svg>Settings</button>
 </nav>
 <div class="toast hidden" id="toast"></div>
 <datalist id="itemList"></datalist>
@@ -308,7 +312,7 @@ async function loadTxn() {
 }
 
 /* ---------- screens ---------- */
-const TITLES = { dash:'Dashboard', stock:'Forecast', entry:'Add', txn:'Transactions', data:'Backup', mine:'Stock' };
+const TITLES = { dash:'Dashboard', stock:'Forecast', entry:'Add', txn:'Transactions', data:'Settings', mine:'Stock' };
 let tab = 'dash';
 function show(t) {
   tab = t;
@@ -394,7 +398,7 @@ $('#sort').onchange = drawItems;
 $('#itemCards').onclick = e => { const r = e.target.closest('[data-c]'); if (!r) return; st.items = [r.dataset.c]; drawChecks(); scrollTo(0, 0); loadDash(); };
 $('#txnList').onclick = async e => { const b = e.target.closest('.del'); if (!b || !confirm('Delete this entry?')) return;
   const r = await api(`/api/${b.dataset.k}/${b.dataset.id}`, { method:'DELETE' });
-  if (r.error) alert(r.error); else toast((await Store.shared()) ? 'Deleted' : 'Deleted. You can undo it under Backup.');
+  if (r.error) alert(r.error); else toast((await Store.shared()) ? 'Deleted' : 'Deleted. You can undo it under Settings.');
   await refreshItems(); loadTxn(); };
 wire('#fPur', '/api/purchases', 'Purchase saved'); wire('#fSale', '/api/sales', 'Sale saved'); wire('#fItem', '/api/items', 'Item added');
 
@@ -423,6 +427,19 @@ $('#undo').onclick = async () => {
   if (!confirm('Go back to how the data was before the last delete or restore? Entries added since then are removed.')) return;
   if (await Store.undo()) { await refreshItems(); toast('Undone'); } else alert('Nothing to undo.');
 };
+/* ---------- light / dark ---------- */
+function setTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('theme', theme); } catch {}
+  document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('on', b.dataset.theme === theme));
+  // the bar above the app follows the page colour
+  const colour = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  document.querySelectorAll('meta[name=theme-color]').forEach(m => m.content = colour);
+}
+$('#theme').onclick = e => { const b = e.target.closest('button'); if (b) setTheme(b.dataset.theme); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setTheme(document.documentElement.dataset.theme || ''));
+setTheme(document.documentElement.dataset.theme || '');
+
 /* ---------- shared sheet ---------- */
 let syncing = false, syncFailed = '';
 /* A seller gets Stock, their own sales and Add sale; no dashboard, costs or profit. */
