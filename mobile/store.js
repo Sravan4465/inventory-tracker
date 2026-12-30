@@ -104,7 +104,12 @@ const Store = (() => {
     try {
       if (method === 'GET') {
         const views = { items:Core.items, summary:Core.summary, timeseries:Core.timeseries, 'item-stats':Core.itemStats, transactions:Core.transactions, forecast:Core.forecast };
-        return views[path](await read(), u.searchParams);
+        // Narrow the data to the ticked items first. Costs are worked out per item, so figures stay correct.
+        const only = new Set(u.searchParams.getAll('item').filter(Boolean));
+        u.searchParams.delete('item');
+        let data = await read();
+        if (only.size) data = { ...data, ...Object.fromEntries(['items', 'purchases', 'sales'].map(k => [k, data[k].filter(r => only.has(r.item_code))])) };
+        return views[path](data, u.searchParams);
       }
       if (method === 'DELETE') {
         const [kind, id] = path.split('/');

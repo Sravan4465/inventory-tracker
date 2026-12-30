@@ -48,6 +48,14 @@ header select { width:auto; min-height:40px; border-radius:20px; border:0; backg
 .end { text-align:right; font-variant-numeric:tabular-nums; } .end b { display:block; font-weight:600; } .end span { font-size:12px; color:var(--muted); } .end span.low { color:var(--bad); font-weight:600; }
 .del { border:0; background:none; color:var(--muted); min-width:36px; min-height:44px; }
 .empty { text-align:center; color:var(--muted); padding:28px 12px; }
+.dates { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; margin-bottom:10px; }
+.dates input { min-width:0; padding:0 10px; }
+details { background:var(--surface); border:1px solid var(--border); border-radius:12px; margin-bottom:10px; }
+summary { min-height:50px; display:flex; align-items:center; justify-content:space-between; padding:0 14px; font-size:16px; cursor:pointer; list-style:none; } summary::after { content:'▾'; } details[open] summary::after { content:'▴'; }
+details .chip { margin:0 14px 6px; }
+#itemChecks { max-height:260px; overflow-y:auto; }
+#itemChecks label { flex-direction:row; align-items:center; gap:12px; min-height:48px; padding:0 14px; font-size:15px; color:var(--text); }
+#itemChecks input { width:22px; min-height:22px; height:22px; accent-color:var(--accent); }
 .chip { border:0; border-radius:20px; background:var(--tint); min-height:40px; padding:0 14px; margin-bottom:12px; }
 form { display:grid; grid-template-columns:1fr 1fr; gap:14px 10px; } form .wide { grid-column:1/-1; }
 label { display:flex; flex-direction:column; gap:4px; font-size:13px; color:var(--text2); }
@@ -66,11 +74,12 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
 <header><h1 id="title">Dashboard</h1>
   <select id="period" aria-label="Date range">
     <option value="yesterday">Yesterday</option><option value="last7">Last 7 days</option><option value="last30" selected>Last 30 days</option>
-    <option value="last_month">Last month</option><option value="last90">Last 90 days</option><option value="all">All time</option>
+    <option value="last_month">Last month</option><option value="last90">Last 90 days</option><option value="all">All time</option><option value="custom">Custom range</option>
   </select></header>
 <main>
   <section id="dash">
-    <button class="chip hidden" id="clearItem"></button>
+    <details id="itemFilter"><summary id="itemSummary">All items</summary><button class="chip" id="allItems">Show all items</button><div id="itemChecks"></div></details>
+    <div class="dates hidden" id="dates"><label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label></div>
     <div class="sub" id="rangeLabel"></div>
     <div class="kpis" id="kpis"></div>
     <div id="highlights"></div>
@@ -106,7 +115,7 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
     </div>
   </section>
 
-  <section id="txn" class="hidden"><div class="sub">Latest 200 entries</div><div class="list" id="txnList"></div></section>
+  <section id="txn" class="hidden"><div class="sub" id="txnLabel"></div><div class="list" id="txnList"></div></section>
 
   <section id="data" class="hidden">
     <div class="card"><h2>Your data</h2><p id="storageNote">Your data is stored only on this phone. Save a backup file regularly: uninstalling the app or clearing Chrome's site data erases everything.</p>
@@ -129,12 +138,13 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
 <script src="store.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-const st = { period:'last30', group:'day', item:'' };
+const st = { period:'last30', group:'day', items:[], from:'', to:'' };
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
 const pct = n => (n*100).toFixed(1) + '%';
 const api = Store.api;
-const qs = () => `period=${st.period}&item=${encodeURIComponent(st.item)}&group=${st.group}`;
+const itemQs = () => st.items.map(c => '&item=' + encodeURIComponent(c)).join('');
+const qs = () => `period=${st.period}&group=${st.group}` + itemQs() + (st.period === 'custom' ? `&from=${st.from}&to=${st.to}` : '');
 const day = d => new Date(d + 'T00:00:00').toLocaleDateString('en-IN', { day:'numeric', month:'short', year:'numeric' });
 let items = [], itemStats = [];
 
@@ -214,8 +224,6 @@ async function loadDash() {
   drawHighlights(fc);
   const c = sum.current, p = sum.previous;
   $('#rangeLabel').textContent = st.period === 'all' ? 'All entries up to today' : sum.range[0] === sum.range[1] ? day(sum.range[0]) : `${day(sum.range[0])} – ${day(sum.range[1])}`;
-  $('#clearItem').classList.toggle('hidden', !st.item);
-  $('#clearItem').textContent = `${st.item}  ✕`;
   const k = (l, v, d, cls = '') => `<div class="card ${cls}"><div class="l">${l}</div><div class="v">${v}</div>${d}</div>`;
   $('#kpis').innerHTML =
     k('Profit', inr(c.profit), delta(c.profit, p.profit), 'hero') +
@@ -270,7 +278,8 @@ function drawItems() {
 
 /* ---------- transactions ---------- */
 async function loadTxn() {
-  const rows = await api('/api/transactions?item=' + encodeURIComponent(st.item));
+  const rows = await api('/api/transactions?' + itemQs());
+  $('#txnLabel').textContent = 'Latest 200 entries' + (st.items.length ? ` for ${selectedText()}` : '');
   $('#txnList').innerHTML = rows.map(r => {
     const sale = r.type === 'sale', name = items.find(i => i.item_code === r.item_code)?.name || r.item_code;
     return `<div class="row"><span class="av ${sale ? 'up' : ''}">${sale ? '↑' : '↓'}</span>
@@ -322,18 +331,41 @@ $('#kind').onclick = e => { const k = e.target.dataset.k; if (!k) return;
   document.querySelectorAll('#kind button').forEach(b => b.classList.toggle('on', b === e.target));
   ['fSale','fPur','fItem'].forEach(f => $('#'+f).classList.toggle('hidden', f !== k)); $('#msg').textContent = ''; };
 
+const selectedText = () => !st.items.length ? 'All items'
+  : st.items.length === 1 ? items.find(i => i.item_code === st.items[0])?.name || st.items[0] : `${st.items.length} items`;
+function drawChecks() {
+  $('#itemChecks').innerHTML = items.map(i => `<label><input type="checkbox" value="${esc(i.item_code)}" ${st.items.includes(i.item_code) ? 'checked' : ''}>${esc(i.name)} (${esc(i.item_code)})</label>`).join('');
+  $('#itemSummary').textContent = selectedText();
+}
+
 async function refreshItems() {
   items = await api('/api/items');
+  st.items = st.items.filter(c => items.some(i => i.item_code === c));
+  drawChecks();
   $('#itemList').innerHTML = items.map(i => `<option value="${esc(i.item_code)}">${esc(i.name)} (stock ${i.stock})</option>`).join('');
 }
 
 /* ---------- wiring ---------- */
-$('#period').onchange = e => { st.period = e.target.value; loadDash(); };
+$('#period').onchange = e => {
+  st.period = e.target.value;
+  $('#dates').classList.toggle('hidden', st.period !== 'custom');
+  if (st.period === 'custom' && !st.from) { st.to = Core.today(); st.from = Core.addDays(st.to, -29); $('#from').value = st.from; $('#to').value = st.to; }
+  loadDash(); };
+/* If the dates cross over, the other one follows the date just picked. A cleared box keeps the old date. */
+$('#dates').onchange = e => {
+  const key = e.target.id, other = key === 'from' ? 'to' : 'from';
+  if (e.target.value) st[key] = e.target.value;
+  if (st.from > st.to) st[other] = st[key];
+  $('#from').value = st.from; $('#to').value = st.to; loadDash(); };
+$('#itemChecks').onchange = () => {
+  st.items = [...document.querySelectorAll('#itemChecks input:checked')].map(c => c.value);
+  $('#itemSummary').textContent = selectedText(); loadDash(); };
+$('#allItems').onclick = () => { st.items = []; drawChecks(); $('#itemFilter').open = false; loadDash(); };
+addEventListener('click', e => { if (!e.target.closest('#itemFilter')) $('#itemFilter').open = false; });
 $('#group').onclick = e => { const g = e.target.dataset.g; if (!g) return; st.group = g;
   document.querySelectorAll('#group button').forEach(b => b.classList.toggle('on', b === e.target)); loadDash(); };
 $('#sort').onchange = drawItems;
-$('#itemCards').onclick = e => { const r = e.target.closest('[data-c]'); if (!r) return; st.item = r.dataset.c; scrollTo(0, 0); loadDash(); };
-$('#clearItem').onclick = () => { st.item = ''; loadDash(); };
+$('#itemCards').onclick = e => { const r = e.target.closest('[data-c]'); if (!r) return; st.items = [r.dataset.c]; drawChecks(); scrollTo(0, 0); loadDash(); };
 $('#txnList').onclick = async e => { const b = e.target.closest('.del'); if (!b || !confirm('Delete this entry?')) return;
   const r = await api(`/api/${b.dataset.k}/${b.dataset.id}`, { method:'DELETE' });
   if (r.error) alert(r.error); else toast('Deleted. You can undo it under Backup.');
@@ -358,7 +390,7 @@ $('#restoreFile').onchange = async e => {
   try {
     const data = Core.parseBackup(JSON.parse(await file.text()));
     if (!confirm(`Replace everything on this phone with ${data.items.length} items, ${data.purchases.length} purchases and ${data.sales.length} sales?`)) return;
-    await Store.restore(data); st.item = ''; await refreshItems(); toast('Restored');
+    await Store.restore(data); st.items = []; await refreshItems(); toast('Restored');
   } catch (err) { alert(err.message); }
 };
 $('#undo').onclick = async () => {
