@@ -99,11 +99,13 @@ Several people can use one set of data, kept in a Google Sheet in your Drive. It
 
 **Connect a phone:** **Backup > Share with others**, enter the address and the key. If the sheet is empty, you are offered to copy that phone's data into it.
 
-**Add a person:** in the sheet, **Inventory > Add person** (reload the sheet if the menu is missing). Send them the APK, the address and their key. Do not give them edit access to the sheet.
+**Roles.** An **admin** (you) sees and does everything. A **seller** sees stock quantities and their own sales, and can add sales and delete their own. Purchases, costs and profit are never sent to a seller's phone. The role is in the `role` column of the `users` tab.
+
+**Add a person:** in the sheet, **Inventory > Add seller** or **Add admin** (reload the sheet if the menu is missing). Send them the APK, the address and their key. Do not give them edit access to the sheet.
 
 **Remove a person:** type `no` in their `active` cell in the `users` tab.
 
-**Keys are passwords.** Anyone with the address and a valid key can read, add and delete entries. Deleted entries are kept in the `deleted` tab.
+**Keys are passwords.** Anyone with the address and a valid key gets that person's access, so never give your admin key to a seller. Deleted entries are kept in the `deleted` tab.
 
 **After changing the script or `core.js`:** paste the new contents, then **Deploy > Manage deployments > Edit > New version**, which keeps the same address.
 

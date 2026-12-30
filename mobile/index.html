@@ -15,6 +15,7 @@
 body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 Roboto,system-ui,sans-serif; overscroll-behavior-y:none; -webkit-user-select:none; user-select:none; }
 input { -webkit-user-select:text; user-select:text; }
 .hidden { display:none !important; }
+body.seller .admin, body:not(.seller) .seller-only { display:none !important; }
 header { position:sticky; top:0; z-index:7; background:var(--bg); display:flex; align-items:center; justify-content:space-between; gap:12px; padding:calc(10px + env(safe-area-inset-top)) 16px 10px; }
 h1 { font-size:22px; font-weight:500; margin:0; }
 h2 { font-size:15px; font-weight:600; margin:0 0 8px; }
@@ -96,8 +97,10 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
     <div class="list" id="forecast"></div>
   </section>
 
+  <section id="mine" class="hidden"><div class="list" id="stockList"></div></section>
+
   <section id="entry" class="hidden">
-    <div class="seg" id="kind"><button data-k="fSale" class="on">Sale</button><button data-k="fPur">Purchase</button><button data-k="fItem">New item</button></div>
+    <div class="seg" id="kind"><button data-k="fSale" class="on">Sale</button><button data-k="fPur" class="admin">Purchase</button><button data-k="fItem" class="admin">New item</button></div>
     <div class="card">
       <form id="fSale"><label class="wide">Item code<input name="item_code" list="itemList" required placeholder="Type to search" autocomplete="off"></label>
         <label class="wide">Date<input type="date" name="date" required></label>
@@ -125,15 +128,16 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
         <label class="wide">Your key<input name="key" type="password" required autocomplete="off"></label>
         <button class="btn wide">Connect to shared sheet</button></form>
       <div id="sharedButtons" class="hidden"><button class="btn" id="syncNow">Sync now</button><button class="btn alt" id="disconnect">Disconnect</button></div></div>
-    <div class="card"><h2>Your data</h2><p id="storageNote">Your data is stored only on this phone. Save a backup file regularly: uninstalling the app or clearing Chrome's site data erases everything.</p>
+    <div class="card admin"><h2>Your data</h2><p id="storageNote">Your data is stored only on this phone. Save a backup file regularly: uninstalling the app or clearing Chrome's site data erases everything.</p>
       <button class="btn" id="backup">Save backup file</button><button class="btn alt" id="restoreBtn">Restore from file</button><button class="btn alt" id="undo">Undo last delete or restore</button>
       <input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>
   </section>
 </main>
 <button class="fab" id="fab">＋ Add</button>
 <nav id="tabs">
-  <button data-t="dash" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg>Dashboard</button>
-  <button data-t="stock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-7v5h2V4h-9v2h5l-5 5-4-4-7.500 7.500z"/></svg>Forecast</button>
+  <button data-t="dash" class="on admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg>Dashboard</button>
+  <button data-t="stock" class="admin"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-7v5h2V4h-9v2h5l-5 5-4-4-7.500 7.500z"/></svg>Forecast</button>
+  <button data-t="mine" class="seller-only"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zm1 6h16v10H4zm5 2v2h6v-2z"/></svg>Stock</button>
   <button data-t="txn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v2H4zm0 5h2v2H4zm0 5h2v2H4zM8 6h12v2H8zm0 5h12v2H8zm0 5h12v2H8z"/></svg>Transactions</button>
   <button data-t="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"/></svg>Backup</button>
 </nav>
@@ -283,6 +287,13 @@ function drawItems() {
   }).join('') || '<div class="row empty">No items yet. Tap ＋ Add, then New item.</div>';
 }
 
+/* ---------- seller's stock list: quantities only ---------- */
+async function loadStock() {
+  const rows = await api('/api/items');
+  $('#stockList').innerHTML = rows.map(i => `<div class="row"><span class="grow"><b>${esc(i.name)}</b><span>${esc(i.item_code)}</span></span>
+    <span class="end"><b class="${i.stock <= 0 ? 'low' : ''}">${i.stock} in stock</b></span></div>`).join('') || '<div class="row empty">No items yet.</div>';
+}
+
 /* ---------- transactions ---------- */
 async function loadTxn() {
   const rows = await api('/api/transactions?' + itemQs());
@@ -297,7 +308,7 @@ async function loadTxn() {
 }
 
 /* ---------- screens ---------- */
-const TITLES = { dash:'Dashboard', stock:'Forecast', entry:'Add', txn:'Transactions', data:'Backup' };
+const TITLES = { dash:'Dashboard', stock:'Forecast', entry:'Add', txn:'Transactions', data:'Backup', mine:'Stock' };
 let tab = 'dash';
 function show(t) {
   tab = t;
@@ -308,7 +319,8 @@ function show(t) {
   $('#fab').classList.toggle('hidden', t === 'entry' || t === 'data');
   hideTT(); scrollTo(0, 0);
   syncIfStale();
-  if (t === 'dash') loadDash(); if (t === 'stock') loadForecast(); if (t === 'txn') loadTxn();
+  if (t === 'entry') $('#fSale').date.value = Core.today();
+  if (t === 'dash') loadDash(); if (t === 'stock') loadForecast(); if (t === 'txn') loadTxn(); if (t === 'mine') loadStock();
 }
 /* Android's back button returns to the dashboard instead of leaving the app. */
 function go(t) {
@@ -326,7 +338,7 @@ let toastTimer;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 2500); }
 function wire(formId, url, done) {
   const f = $(formId), m = $('#msg');
-  if (f.date) f.date.value = Core.addDays(Core.today(), -1);
+  if (f.date) f.date.value = formId === '#fSale' ? Core.today() : Core.addDays(Core.today(), -1);
   f.onsubmit = async e => { e.preventDefault();
     const body = Object.fromEntries(new FormData(f));
     body.item_code = body.item_code.trim();
@@ -413,16 +425,27 @@ $('#undo').onclick = async () => {
 };
 /* ---------- shared sheet ---------- */
 let syncing = false, syncFailed = '';
+/* A seller gets Stock, their own sales and Add sale; no dashboard, costs or profit. */
+async function applyRole() {
+  const seller = !!(await Store.shared()) && (await Store.read()).role === 'seller';
+  document.body.classList.toggle('seller', seller);
+  TITLES.txn = seller ? 'My sales' : 'Transactions';
+  $('#tabs [data-t=txn]').lastChild.textContent = TITLES.txn;
+  if (seller && !$('#fSale').matches(':not(.hidden)')) $('#kind [data-k=fSale]').click();
+  if (seller && (tab === 'dash' || tab === 'stock')) { history.replaceState({ t:'mine' }, ''); show('mine'); }
+  if (!seller && tab === 'mine') { history.replaceState({ t:'dash' }, ''); show('dash'); }
+}
 async function drawShared() {
+  await applyRole();
   const s = await Store.shared(), time = s && new Date(s.synced).toLocaleString('en-IN', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' });
   $('#syncNote').textContent = !s ? '' : syncFailed ? `Not synced: showing data from ${time}` : `Shared · updated ${time}`;
-  $('#sharedStatus').textContent = s ? `Connected as ${s.name}. Everyone on this sheet sees the same figures. Saving needs internet.`
+  $('#sharedStatus').textContent = s ? `Connected as ${s.name}. Saving needs internet.`
     : 'Connect to a shared Google Sheet so several phones see the same stock. Saving then needs internet.';
   $('#fShare').classList.toggle('hidden', !!s); $('#sharedButtons').classList.toggle('hidden', !s);
   $('#restoreBtn').classList.toggle('hidden', !!s); $('#undo').classList.toggle('hidden', !!s);
   $('#storageNote').classList.toggle('hidden', !!s);
 }
-async function redraw() { await refreshItems(); if (tab === 'dash') loadDash(); if (tab === 'stock') loadForecast(); if (tab === 'txn') loadTxn(); }
+async function redraw() { await refreshItems(); if (tab === 'dash') loadDash(); if (tab === 'stock') loadForecast(); if (tab === 'txn') loadTxn(); if (tab === 'mine') loadStock(); }
 async function syncShared(loud) {
   if (syncing || !(await Store.shared())) return drawShared();
   syncing = true;
@@ -455,7 +478,7 @@ else {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 }
 history.replaceState({ t:'dash' }, '');
-refreshItems().then(loadDash).then(() => syncShared());
+applyRole().then(redraw).then(() => syncShared());
 </script>
 </body>
 </html>

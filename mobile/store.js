@@ -86,7 +86,7 @@ const Store = (() => {
 
   /* A failed backup must not look like a failed save, or the entry gets typed twice. */
   async function autoBackup() {
-    if (!native) return;
+    if (!native || (await state()).sharedData?.role === 'seller') return;
     try { await saveFile(); }
     catch (e) { alert('Saved on the phone, but the backup file could not be written: ' + e.message); }
   }
@@ -157,7 +157,7 @@ const Store = (() => {
     let res = await call(config, 'data');
     const local = (await state()).data;
     const empty = !res.data.items.length && !res.data.purchases.length && !res.data.sales.length;
-    if (empty && local?.items.length) {
+    if (empty && res.data.role !== 'seller' && local?.items.length) {
       if (upload === undefined) return { askUpload:true };
       if (upload) res = await call(config, 'import', local);
     }
@@ -179,6 +179,8 @@ const Store = (() => {
         u.searchParams.delete('item');
         let data = await read();
         if (only.size) data = { ...data, ...Object.fromEntries(['items', 'purchases', 'sales'].map(k => [k, data[k].filter(r => only.has(r.item_code))])) };
+        // a seller has no purchases to work stock out from, so the sheet sends the stock with each item
+        if (path === 'items' && data.role === 'seller') return [...data.items].sort((a, b) => a.item_code.localeCompare(b.item_code));
         return views[path](data, u.searchParams);
       }
       if ((await state()).shared) {

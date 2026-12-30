@@ -4,13 +4,13 @@ const TABS = {
   items:     ['item_code', 'name', 'category', 'added_by', 'added_at', 'request_id'],
   purchases: ['id', 'item_code', 'date_of_purchase', 'quantity', 'purchased_price', 'added_by', 'added_at', 'request_id'],
   sales:     ['id', 'item_code', 'date_of_sold', 'quantity_sold', 'sold_price', 'added_by', 'added_at', 'request_id'],
-  users:     ['name', 'key', 'active'],
+  users:     ['name', 'key', 'active', 'role'],
   deleted:   ['deleted_at', 'deleted_by', 'type', 'entry']
 };
 const NUMBERS = ['id', 'quantity', 'purchased_price', 'quantity_sold', 'sold_price'];
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Inventory').addItem('Set up', 'setup').addItem('Add person', 'addPerson').addToUi();
+  SpreadsheetApp.getUi().createMenu('Inventory').addItem('Set up', 'setup').addItem('Add seller', 'addSeller').addItem('Add admin', 'addAdmin').addToUi();
 }
 
 /* Run once. Creates the tabs and your own key (see the users tab). */
@@ -20,19 +20,25 @@ function setup() {
     const tab = book.getSheetByName(name) || book.insertSheet(name);
     if (tab.getLastRow() === 0) tab.appendRow(TABS[name]);
   });
-  if (book.getSheetByName('users').getLastRow() === 1) newUser('Owner');
+  if (book.getSheetByName('users').getLastRow() === 1) newUser('Owner', 'admin');
 }
 
-function addPerson() {
-  const ui = SpreadsheetApp.getUi(), answer = ui.prompt('Name of the person');
+/* Sellers record sales and see stock. Admins see and do everything. */
+function addSeller() { addPerson('seller'); }
+function addAdmin() { addPerson('admin'); }
+
+function addPerson(role) {
+  const ui = SpreadsheetApp.getUi(), answer = ui.prompt('Name of the ' + role);
   const name = answer.getResponseText().trim();
   if (answer.getSelectedButton() !== ui.Button.OK || !name) return;
-  ui.alert('Key for ' + name + ' (also in the users tab):\n\n' + newUser(name));
+  // sellers' own sales are found by name, so names must differ
+  if (rows('users').some(u => u.name.toLowerCase() === name.toLowerCase())) return ui.alert('That name is taken. Use a different one.');
+  ui.alert('Key for ' + name + ' (also in the users tab):\n\n' + newUser(name, role));
 }
 
-function newUser(name) {
+function newUser(name, role) {
   const key = Utilities.getUuid();
-  append('users', { name:name, key:key, active:'yes' });
+  append('users', { name:name, key:key, active:'yes', role:role });
   return key;
 }
 
@@ -65,7 +71,19 @@ function nextId(count) {
   return last + 1;
 }
 
-function change(user, action, payload, requestId) {
+/* A seller's phone is only ever sent this: no purchases, costs or other people's sales. */
+function sellerView(data, user) {
+  const stock = {};
+  data.purchases.forEach(p => stock[p.item_code] = (stock[p.item_code] || 0) + p.quantity);
+  data.sales.forEach(s => stock[s.item_code] = (stock[s.item_code] || 0) - s.quantity_sold);
+  return { app:data.app, version:data.version, role:'seller', purchases:[],
+    items:data.items.map(i => ({ item_code:i.item_code, name:i.name, category:i.category, stock:stock[i.item_code] || 0 })),
+    sales:data.sales.filter(s => s.added_by === user)
+      .map(s => ({ id:s.id, item_code:s.item_code, date_of_sold:s.date_of_sold, quantity_sold:s.quantity_sold, sold_price:s.sold_price, added_by:s.added_by })) };
+}
+
+function change(user, admin, action, payload, requestId) {
+  if (!admin && action !== 'addSale' && !(action === 'delete' && payload.kind === 'sales')) throw new Error('Only an admin can do that');
   const data = load(), stamp = { added_by:user, added_at:new Date().toISOString(), request_id:String(requestId || '') };
   if (requestId && [data.items, data.purchases, data.sales].some(list => list.some(r => r.request_id === requestId))) return; // a retry
   if (action === 'addItem') {
@@ -80,6 +98,7 @@ function change(user, action, payload, requestId) {
     if (kind !== 'purchases' && kind !== 'sales') throw new Error('bad kind');
     const row = data[kind].filter(r => r.id === id)[0];
     if (!row) return; // someone else already deleted it
+    if (!admin && row.added_by !== user) throw new Error('You can only delete your own sales');
     Core.remove(data, kind, id);
     append('deleted', { deleted_at:stamp.added_at, deleted_by:user, type:kind, entry:JSON.stringify(row) });
     SpreadsheetApp.getActiveSpreadsheet().getSheetByName(kind).deleteRow(row.sheetRow);
@@ -101,11 +120,14 @@ function doPost(e) {
     lock.waitLock(20000); // one change at a time, so two people cannot sell the same last unit
     const user = rows('users').filter(u => u.key && u.key === req.key && u.active.toLowerCase() !== 'no')[0];
     if (!user) return reply({ error:'This key is not allowed. Ask the sheet owner for a new one.', denied:true });
-    if (req.action !== 'data') change(user.name, req.action, req.payload, req.requestId);
+    // the first row is the owner, even if its role cell is empty
+    const admin = user.role.toLowerCase() === 'admin' || (user.sheetRow === 2 && !user.role);
+    if (req.action !== 'data') change(user.name, admin, req.action, req.payload, req.requestId);
     SpreadsheetApp.flush();
     const data = load();
     [data.items, data.purchases, data.sales].forEach(list => list.forEach(r => { delete r.sheetRow; delete r.request_id; }));
-    return reply({ name:user.name, data:data });
+    data.role = 'admin';
+    return reply({ name:user.name, data:admin ? data : sellerView(data, user.name) });
   } catch (err) {
     return reply({ error:err.message });
   } finally {
