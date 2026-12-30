@@ -1,11 +1,14 @@
 /* Keeps all data on this phone and answers the same "API" calls as app.py.
    In the APK it uses SQLite in the app's private storage and also writes a backup file to Documents.
-   In a browser it uses IndexedDB. */
+   In a browser it uses IndexedDB.
+   When connected to a shared Google Sheet, the sheet holds the data and the phone keeps a copy to read. */
 'use strict';
 const Store = (() => {
   const native = !!globalThis.Capacitor?.isNativePlatform?.();
 
-  /* A backend runs change({data, previous}) atomically. change returns the keys to save (null deletes). */
+  const KEYS = ['data', 'previous', 'shared', 'sharedData'];
+
+  /* A backend runs change({data, previous, shared, sharedData}) atomically. change returns the keys to save (null deletes). */
   function browserBackend() {
     let opened;
     const open = () => opened ||= new Promise((ok, no) => {
@@ -17,11 +20,12 @@ const Store = (() => {
       const db = await open();
       return new Promise((ok, no) => {
         const tx = db.transaction('kv', 'readwrite'), kv = tx.objectStore('kv');
-        const data = kv.get('data'), previous = kv.get('previous');
+        const gets = KEYS.map(k => kv.get(k));
         let failure;
-        previous.onsuccess = () => {
+        gets[gets.length - 1].onsuccess = () => {
           try {
-            for (const [k, v] of Object.entries(change({ data:data.result, previous:previous.result }) || {}))
+            const old = Object.fromEntries(KEYS.map((k, i) => [k, gets[i].result]));
+            for (const [k, v] of Object.entries(change(old) || {}))
               v === null ? kv.delete(k) : kv.put(v, k);
           } catch (e) { failure = e; tx.abort(); }
         };
@@ -57,10 +61,14 @@ const Store = (() => {
 
   const transact = native ? sqliteBackend() : browserBackend();
 
+  async function state() {
+    let found;
+    await transact(s => { found = s; });
+    return found;
+  }
   async function read() {
-    let data;
-    await transact(s => { data = s.data; });
-    return data || Core.empty();
+    const s = await state();
+    return (s.shared ? s.sharedData : s.data) || Core.empty();
   }
 
   /* APK only. One file per day for this install, in Documents, so it survives uninstalling. */
@@ -71,7 +79,7 @@ const Store = (() => {
       const id = localStorage.getItem('installId') || Math.random().toString(36).slice(2, 8);
       localStorage.setItem('installId', id); installId = id;
     }
-    const path = `InventoryTracker/inventory-${Core.today()}-${installId}.json`;
+    const path = `InventoryTracker/inventory-${Core.today()}-${installId}${(await state()).shared ? '-shared' : ''}.json`;
     await Capacitor.Plugins.Filesystem.writeFile({ path, data:JSON.stringify(await read()), directory:'DOCUMENTS', encoding:'utf8', recursive:true });
     return 'Documents/' + path;
   }
@@ -99,6 +107,68 @@ const Store = (() => {
     return found;
   }
 
+  /* ---- shared Google Sheet ---- */
+  async function call(config, action, payload, requestId) {
+    let res;
+    try {
+      // text/plain keeps this a "simple" request, which Apps Script can answer
+      res = await (await fetch(config.url, { method:'POST', headers:{ 'Content-Type':'text/plain' },
+        body:JSON.stringify({ key:config.key, action, payload, requestId }), signal:AbortSignal.timeout(30000) })).json();
+    } catch { throw Object.assign(new Error('Could not reach the shared sheet. Check your internet connection.'), { unreachable:true }); }
+    if (res.error) throw Object.assign(new Error(res.error), { denied:res.denied });
+    return res;
+  }
+
+  let remoteQueue = Promise.resolve();
+  const pending = new Map(); // request ids of writes that may or may not have reached the sheet
+
+  /* One request at a time, so an older answer never overwrites a newer one. True if the data changed. */
+  function remote(action, payload) {
+    const run = remoteQueue.then(async () => {
+      const { shared } = await state();
+      if (!shared) return false;
+      const sig = action + JSON.stringify(payload), requestId = action === 'data' ? undefined : pending.get(sig) || crypto.randomUUID();
+      if (requestId) pending.set(sig, requestId);
+      let res;
+      try { res = await call(shared, action, payload, requestId); }
+      catch (e) {
+        if (!e.unreachable) pending.delete(sig);
+        if (e.denied) await transact(() => ({ sharedData:null })); // access removed: drop the copy
+        throw e;
+      }
+      pending.delete(sig);
+      let changed = false;
+      await transact(s => {
+        if (s.shared?.key !== shared.key) return;
+        changed = JSON.stringify(s.sharedData) !== JSON.stringify(res.data);
+        return { shared:{ ...shared, name:res.name, synced:Date.now() }, sharedData:res.data };
+      });
+      if (changed) await autoBackup();
+      return changed;
+    });
+    remoteQueue = run.catch(() => {});
+    return run;
+  }
+
+  /* Returns { askUpload } when the sheet is empty and this phone has data that could be copied into it. */
+  async function connect(url, key, upload) {
+    const config = { url:url.trim(), key:key.trim() };
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(config.url)) throw new Error('The address should start with https://script.google.com/ and end with /exec');
+    let res = await call(config, 'data');
+    const local = (await state()).data;
+    const empty = !res.data.items.length && !res.data.purchases.length && !res.data.sales.length;
+    if (empty && local?.items.length) {
+      if (upload === undefined) return { askUpload:true };
+      if (upload) res = await call(config, 'import', local);
+    }
+    await transact(() => ({ shared:{ ...config, name:res.name, synced:Date.now() }, sharedData:res.data }));
+    return {};
+  }
+
+  const disconnect = () => transact(() => ({ shared:null, sharedData:null })); // the phone's own data is untouched
+  const sync = () => remote('data');
+  const shared = async () => (await state()).shared;
+
   async function api(url, opt = {}) {
     const u = new URL(url, 'http://app'), path = u.pathname.replace('/api/', ''), method = opt.method || 'GET';
     try {
@@ -111,7 +181,11 @@ const Store = (() => {
         if (only.size) data = { ...data, ...Object.fromEntries(['items', 'purchases', 'sales'].map(k => [k, data[k].filter(r => only.has(r.item_code))])) };
         return views[path](data, u.searchParams);
       }
-      if (method === 'DELETE') {
+      if ((await state()).shared) {
+        const [kind, id] = path.split('/');
+        if (method === 'DELETE') await remote('delete', { kind, id:Number(id) });
+        else await remote({ items:'addItem', purchases:'addPurchase', sales:'addSale' }[path], JSON.parse(opt.body));
+      } else if (method === 'DELETE') {
         const [kind, id] = path.split('/');
         await write(d => { Core.remove(d, kind, Number(id)); return d; }, true);
       } else {
@@ -123,5 +197,5 @@ const Store = (() => {
   }
 
   const restore = backup => write(() => backup, true);
-  return { native, api, read, restore, undo, saveFile };
+  return { native, api, read, restore, undo, saveFile, connect, disconnect, sync, shared };
 })();

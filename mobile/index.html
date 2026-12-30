@@ -77,6 +77,7 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
     <option value="last_month">Last month</option><option value="last90">Last 90 days</option><option value="all">All time</option><option value="custom">Custom range</option>
   </select></header>
 <main>
+  <div class="sub" id="syncNote"></div>
   <section id="dash">
     <details id="itemFilter"><summary id="itemSummary">All items</summary><button class="chip" id="allItems">Show all items</button><div id="itemChecks"></div></details>
     <div class="dates hidden" id="dates"><label>From<input type="date" id="from"></label><label>To<input type="date" id="to"></label></div>
@@ -118,6 +119,12 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
   <section id="txn" class="hidden"><div class="sub" id="txnLabel"></div><div class="list" id="txnList"></div></section>
 
   <section id="data" class="hidden">
+    <div class="card"><h2>Share with others</h2>
+      <p id="sharedStatus"></p>
+      <form id="fShare"><label class="wide">Web app address<input name="url" type="url" required placeholder="https://script.google.com/…/exec" autocomplete="off"></label>
+        <label class="wide">Your key<input name="key" type="password" required autocomplete="off"></label>
+        <button class="btn wide">Connect to shared sheet</button></form>
+      <div id="sharedButtons" class="hidden"><button class="btn" id="syncNow">Sync now</button><button class="btn alt" id="disconnect">Disconnect</button></div></div>
     <div class="card"><h2>Your data</h2><p id="storageNote">Your data is stored only on this phone. Save a backup file regularly: uninstalling the app or clearing Chrome's site data erases everything.</p>
       <button class="btn" id="backup">Save backup file</button><button class="btn alt" id="restoreBtn">Restore from file</button><button class="btn alt" id="undo">Undo last delete or restore</button>
       <input type="file" id="restoreFile" accept=".json,application/json" class="hidden"></div>
@@ -283,7 +290,7 @@ async function loadTxn() {
   $('#txnList').innerHTML = rows.map(r => {
     const sale = r.type === 'sale', name = items.find(i => i.item_code === r.item_code)?.name || r.item_code;
     return `<div class="row"><span class="av ${sale ? 'up' : ''}">${sale ? '↑' : '↓'}</span>
-      <span class="grow"><b>${esc(name)}</b><span>${sale ? 'Sale' : 'Purchase'} · ${day(r.date)}</span></span>
+      <span class="grow"><b>${esc(name)}</b><span>${sale ? 'Sale' : 'Purchase'} · ${day(r.date)}${r.by ? ` · ${esc(r.by)}` : ''}</span></span>
       <span class="end"><b>${inr(r.qty * r.price)}</b><span>${r.qty} × ${inr(r.price)}</span></span>
       <button class="del" aria-label="Delete" data-k="${sale ? 'sales' : 'purchases'}" data-id="${r.id}">✕</button></div>`;
   }).join('') || '<div class="row empty">No entries yet.</div>';
@@ -291,13 +298,16 @@ async function loadTxn() {
 
 /* ---------- screens ---------- */
 const TITLES = { dash:'Dashboard', stock:'Forecast', entry:'Add', txn:'Transactions', data:'Backup' };
+let tab = 'dash';
 function show(t) {
+  tab = t;
   Object.keys(TITLES).forEach(s => $('#'+s).classList.toggle('hidden', s !== t));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   $('#title').textContent = TITLES[t];
   $('#period').classList.toggle('hidden', t !== 'dash');
   $('#fab').classList.toggle('hidden', t === 'entry' || t === 'data');
   hideTT(); scrollTo(0, 0);
+  syncIfStale();
   if (t === 'dash') loadDash(); if (t === 'stock') loadForecast(); if (t === 'txn') loadTxn();
 }
 /* Android's back button returns to the dashboard instead of leaving the app. */
@@ -321,7 +331,11 @@ function wire(formId, url, done) {
     const body = Object.fromEntries(new FormData(f));
     body.item_code = body.item_code.trim();
     if (f.item_code.list && !items.some(i => i.item_code === body.item_code)) { m.textContent = 'Unknown item code. Pick one from the list, or add it under New item.'; return; }
+    const button = f.querySelector('button');
+    button.disabled = true; // no double saves while the sheet answers
     const r = await api(url, { method:'POST', body:JSON.stringify(body) });
+    button.disabled = false;
+    drawShared();
     m.textContent = r.error || '';
     if (r.error) return;
     if (f.quantity) { f.quantity.value = ''; f.price.value = ''; } else f.reset();
@@ -368,7 +382,7 @@ $('#sort').onchange = drawItems;
 $('#itemCards').onclick = e => { const r = e.target.closest('[data-c]'); if (!r) return; st.items = [r.dataset.c]; drawChecks(); scrollTo(0, 0); loadDash(); };
 $('#txnList').onclick = async e => { const b = e.target.closest('.del'); if (!b || !confirm('Delete this entry?')) return;
   const r = await api(`/api/${b.dataset.k}/${b.dataset.id}`, { method:'DELETE' });
-  if (r.error) alert(r.error); else toast('Deleted. You can undo it under Backup.');
+  if (r.error) alert(r.error); else toast((await Store.shared()) ? 'Deleted' : 'Deleted. You can undo it under Backup.');
   await refreshItems(); loadTxn(); };
 wire('#fPur', '/api/purchases', 'Purchase saved'); wire('#fSale', '/api/sales', 'Sale saved'); wire('#fItem', '/api/items', 'Item added');
 
@@ -397,6 +411,43 @@ $('#undo').onclick = async () => {
   if (!confirm('Go back to how the data was before the last delete or restore? Entries added since then are removed.')) return;
   if (await Store.undo()) { await refreshItems(); toast('Undone'); } else alert('Nothing to undo.');
 };
+/* ---------- shared sheet ---------- */
+let syncing = false, syncFailed = '';
+async function drawShared() {
+  const s = await Store.shared(), time = s && new Date(s.synced).toLocaleString('en-IN', { day:'numeric', month:'short', hour:'numeric', minute:'2-digit' });
+  $('#syncNote').textContent = !s ? '' : syncFailed ? `Not synced: showing data from ${time}` : `Shared · updated ${time}`;
+  $('#sharedStatus').textContent = s ? `Connected as ${s.name}. Everyone on this sheet sees the same figures. Saving needs internet.`
+    : 'Connect to a shared Google Sheet so several phones see the same stock. Saving then needs internet.';
+  $('#fShare').classList.toggle('hidden', !!s); $('#sharedButtons').classList.toggle('hidden', !s);
+  $('#restoreBtn').classList.toggle('hidden', !!s); $('#undo').classList.toggle('hidden', !!s);
+  $('#storageNote').classList.toggle('hidden', !!s);
+}
+async function redraw() { await refreshItems(); if (tab === 'dash') loadDash(); if (tab === 'stock') loadForecast(); if (tab === 'txn') loadTxn(); }
+async function syncShared(loud) {
+  if (syncing || !(await Store.shared())) return drawShared();
+  syncing = true;
+  try { const changed = await Store.sync(); syncFailed = ''; if (changed) await redraw(); if (loud) toast('Up to date'); }
+  catch (e) { syncFailed = e.message; if (e.denied) await redraw(); if (loud || e.denied) alert(e.message); }
+  syncing = false; drawShared();
+}
+async function syncIfStale() { const s = await Store.shared(); if (s && Date.now() - s.synced > 30000) syncShared(); else drawShared(); }
+$('#fShare').onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target, button = f.querySelector('button'), url = f.url.value, key = f.key.value;
+  button.disabled = true;
+  try {
+    const first = await Store.connect(url, key);
+    if (first.askUpload) await Store.connect(url, key, confirm('The shared sheet is empty. Copy the items and entries on this phone into it?'));
+    f.reset(); syncFailed = ''; st.items = []; await redraw(); toast('Connected');
+  } catch (err) { alert(err.message); }
+  button.disabled = false; drawShared();
+};
+$('#syncNow').onclick = () => syncShared(true);
+$('#disconnect').onclick = async () => {
+  if (!confirm('Stop using the shared sheet on this phone? The phone goes back to its own separate data.')) return;
+  await Store.disconnect(); syncFailed = ''; st.items = []; await redraw(); drawShared();
+};
+addEventListener('visibilitychange', () => { if (!document.hidden) syncShared(); });
 addEventListener('scroll', hideTT, { passive:true });
 if (Store.native) $('#storageNote').textContent = 'Your data is stored only on this phone. After every change a backup is saved in Documents/InventoryTracker. Copy it off the phone now and then, in case the phone is lost.';
 else {
@@ -404,7 +455,7 @@ else {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 }
 history.replaceState({ t:'dash' }, '');
-refreshItems().then(loadDash);
+refreshItems().then(loadDash).then(() => syncShared());
 </script>
 </body>
 </html>

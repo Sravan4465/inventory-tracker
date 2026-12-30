@@ -86,6 +86,27 @@ In the GitHub repository, open **Settings > Secrets and variables > Actions** an
 
 This is a debug build, meant for your own phone, not for the Play Store.
 
+## Sharing between phones (Google Sheet)
+Several people can use one set of data, kept in a Google Sheet in your Drive. It is free with a personal Google account, within Google's [daily limits](https://developers.google.com/apps-script/guides/services/quotas). Viewing works offline (last synced data); adding and deleting need internet.
+
+**Set up once (sheet owner)**
+1. Create a new Google Sheet, then **Extensions > Apps Script**.
+2. Replace `Code.gs` with the contents of `shared-sheet/Code.gs`.
+3. Add a script file (**+ > Script**) named `Core` and paste in the contents of `mobile/core.js`.
+4. Save. Pick the function `setup`, press **Run** and allow access. Google warns that the app is unverified because it is your own script: **Advanced > Go to project**.
+5. **Deploy > New deployment > Web app**. Execute as **Me**, who has access **Anyone**. Copy the address ending in `/exec`.
+6. Your key is in the `users` tab of the sheet.
+
+**Connect a phone:** **Backup > Share with others**, enter the address and the key. If the sheet is empty, you are offered to copy that phone's data into it.
+
+**Add a person:** in the sheet, **Inventory > Add person** (reload the sheet if the menu is missing). Send them the APK, the address and their key. Do not give them edit access to the sheet.
+
+**Remove a person:** type `no` in their `active` cell in the `users` tab.
+
+**Keys are passwords.** Anyone with the address and a valid key can read, add and delete entries. Deleted entries are kept in the `deleted` tab.
+
+**After changing the script or `core.js`:** paste the new contents, then **Deploy > Manage deployments > Edit > New version**, which keeps the same address.
+
 ## Using it
 1. The app starts empty. **Add entry > New item**: create each item (code, name, category).
 2. **Add entry > Record a purchase** when stock comes in.

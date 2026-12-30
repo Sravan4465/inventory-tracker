@@ -104,8 +104,8 @@ const Core = (() => {
 
   function transactions(data, q) {
     const item = q.get('item');
-    return [...data.purchases.map(p => ({ type:'purchase', id:p.id, item_code:p.item_code, date:p.date_of_purchase, qty:p.quantity, price:p.purchased_price })),
-            ...data.sales.map(s => ({ type:'sale', id:s.id, item_code:s.item_code, date:s.date_of_sold, qty:s.quantity_sold, price:s.sold_price }))]
+    return [...data.purchases.map(p => ({ type:'purchase', id:p.id, item_code:p.item_code, date:p.date_of_purchase, qty:p.quantity, price:p.purchased_price, by:p.added_by })),
+            ...data.sales.map(s => ({ type:'sale', id:s.id, item_code:s.item_code, date:s.date_of_sold, qty:s.quantity_sold, price:s.sold_price, by:s.added_by }))]
       .filter(r => !item || r.item_code === item)
       .sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : y.id - x.id).slice(0, 200);
   }
