@@ -58,7 +58,7 @@ The `mobile/` folder is a separate version that installs on an Android phone and
 
 To try it without hosting: run `python3 -m http.server 8000 --bind 127.0.0.1 --directory mobile`, connect the phone by USB with USB debugging on, open `chrome://inspect` on the computer, forward port 8000 to `localhost:8000`, then open `http://localhost:8000` on the phone.
 
-**Using it.** Tap **＋ Add** to record a sale, purchase or new item. Tap an item on the Dashboard to see only that item.
+**Using it.** Tap **＋ Add** to record a sale, purchase or new item. Tap an item on the Dashboard to see only that item. The Dashboard highlights what is running out, and the **Forecast** tab lists every item, most urgent first: days left and run-out date at the average daily sales of the last 30 days, and how many to reorder to cover the next 30.
 
 **Backups.** Nothing is backed up automatically. Use **Backup > Save backup file** often and copy the file off the phone. Uninstalling the app or clearing Chrome's site data erases the data.
 

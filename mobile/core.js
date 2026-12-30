@@ -110,6 +110,27 @@ const Core = (() => {
       .sort((x, y) => x.date < y.date ? 1 : x.date > y.date ? -1 : y.id - x.id).slice(0, 200);
   }
 
+  /* What to restock, from the last 30 full days (fewer for a newer item), whatever range is on screen. */
+  function forecast(data, q) {
+    const t = today(), end = addDays(t, -1), from = addDays(t, -30), only = q.get('item');
+    const { sales, stock } = ledger(data), first = new Map();
+    for (const e of events(data)) if (!first.has(e.c)) first.set(e.c, e.d);
+    const rows = [];
+    for (const { item_code:c, name } of data.items) {
+      if (!first.has(c) || (only && c !== only)) continue;
+      const start = first.get(c) > from ? first.get(c) : from, days = daysBetween(start, end) + 1;
+      const sold = sum(sales.filter(s => s.item_code === c && s.date >= start && s.date <= end), s => s.qty);
+      const rate = days > 0 ? sold / days : 0, have = stock.get(c) || 0;
+      const left = have <= 0 ? 0 : rate ? Math.floor(have / rate) : null;
+      rows.push({ item_code:c, name, stock:have, per_day:round(rate), days_left:left,
+        runs_out:have > 0 && rate ? addDays(t, left) : null,
+        reorder:Math.max(0, Math.ceil(rate * 30 - have - 1e-9)),
+        status:have <= 0 ? 'out' : !rate ? (days >= 30 ? 'idle' : 'new') : left < 7 ? 'soon' : 'ok' });
+    }
+    const rank = { out:0, soon:1, ok:2, idle:3, new:4 };
+    return rows.sort((a, b) => rank[a.status] - rank[b.status] || (a.days_left ?? 0) - (b.days_left ?? 0) || byCode(a, b));
+  }
+
   /* ---- writes: change `data` in place, throw to reject ---- */
   const nextId = rows => rows.reduce((m, r) => Math.max(m, r.id), 0) + 1;
   const text = v => String(v ?? '').trim();
@@ -166,6 +187,6 @@ const Core = (() => {
     return data;
   }
 
-  return { empty, today, addDays, items, summary, timeseries, itemStats, transactions, addItem, addPurchase, addSale, remove, parseBackup };
+  return { empty, today, addDays, items, summary, timeseries, itemStats, transactions, forecast, addItem, addPurchase, addSale, remove, parseBackup };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

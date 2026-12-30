@@ -73,11 +73,17 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
     <button class="chip hidden" id="clearItem"></button>
     <div class="sub" id="rangeLabel"></div>
     <div class="kpis" id="kpis"></div>
+    <div id="highlights"></div>
     <div class="seg" id="group"><button data-g="day" class="on">Daily</button><button data-g="week">Weekly</button><button data-g="month">Monthly</button></div>
     <div class="card"><h2>Revenue and profit</h2><div class="legend"><span><i style="background:var(--s1)"></i>Revenue</span><span><i style="background:var(--s2)"></i>Profit</span></div><div class="chart" id="chTime"></div></div>
     <div class="card"><h2>Purchase spend</h2><div class="chart" id="chBuy"></div></div>
-    <div class="listhead"><h2>Items</h2><select id="sort" aria-label="Sort items"><option value="profit">Top profit</option><option value="revenue">Top revenue</option><option value="days_cover">Running out first</option><option value="name">Name</option></select></div>
+    <div class="listhead"><h2>Items</h2><select id="sort" aria-label="Sort items"><option value="profit">Top profit</option><option value="revenue">Top revenue</option><option value="name">Name</option></select></div>
     <div class="list" id="itemCards"></div>
+  </section>
+
+  <section id="stock" class="hidden">
+    <div class="sub">Based on average daily sales over the last 30 days. Reorder amounts cover the next 30 days.</div>
+    <div class="list" id="forecast"></div>
   </section>
 
   <section id="entry" class="hidden">
@@ -111,6 +117,7 @@ nav button.on { color:var(--text); font-weight:600; } nav button.on svg { backgr
 <button class="fab" id="fab">＋ Add</button>
 <nav id="tabs">
   <button data-t="dash" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z"/></svg>Dashboard</button>
+  <button data-t="stock"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 7-7v5h2V4h-9v2h5l-5 5-4-4-7.500 7.500z"/></svg>Forecast</button>
   <button data-t="txn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h2v2H4zm0 5h2v2H4zm0 5h2v2H4zM8 6h12v2H8zm0 5h12v2H8zm0 5h12v2H8z"/></svg>Transactions</button>
   <button data-t="data"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z"/></svg>Backup</button>
 </nav>
@@ -203,7 +210,8 @@ function delta(cur, prev) {
 }
 
 async function loadDash() {
-  const [sum, ts, stats] = await Promise.all([api('/api/summary?' + qs()), api('/api/timeseries?' + qs()), api('/api/item-stats?' + qs())]);
+  const [sum, ts, stats, fc] = await Promise.all([api('/api/summary?' + qs()), api('/api/timeseries?' + qs()), api('/api/item-stats?' + qs()), api('/api/forecast?' + qs())]);
+  drawHighlights(fc);
   const c = sum.current, p = sum.previous;
   $('#rangeLabel').textContent = st.period === 'all' ? 'All entries up to today' : sum.range[0] === sum.range[1] ? day(sum.range[0]) : `${day(sum.range[0])} – ${day(sum.range[1])}`;
   $('#clearItem').classList.toggle('hidden', !st.item);
@@ -224,15 +232,39 @@ async function loadDash() {
   drawItems();
 }
 
+/* Dashboard: only what needs attention. The Forecast tab has every item. */
+function drawHighlights(rows) {
+  const urgent = rows.filter(r => r.status === 'out' || r.status === 'soon'), idle = rows.filter(r => r.status === 'idle').length;
+  const line = r => `<div class="row"><span class="grow"><b>${esc(r.name)}</b><span>${r.stock} in stock${r.reorder ? ` · reorder ${r.reorder}` : ''}</span></span>
+    <span class="end"><b class="low">${headline(r)}</b></span></div>`;
+  const notes = [urgent.length > 3 ? `${urgent.length - 3} more running low` : '', idle ? `${idle} not selling` : ''].filter(Boolean).join(' · ');
+  $('#highlights').innerHTML = !rows.length ? '' : `<div class="listhead"><h2>Needs attention</h2><button class="chip" id="toStock" style="margin:0">View forecast</button></div>
+    <div class="list" style="margin-bottom:12px">${urgent.slice(0, 3).map(line).join('') || '<div class="row empty">Nothing runs out in the next 7 days.</div>'}</div>
+    ${notes ? `<div class="sub">${notes}</div>` : ''}`;
+  if (rows.length) $('#toStock').onclick = () => go('stock');
+}
+
+const headline = r => ({ out:'Out of stock', idle:'Not selling', new:'Too new' })[r.status]
+  || (r.days_left === 0 ? 'Under 1 day' : `${r.days_left} day${r.days_left === 1 ? '' : 's'} left`);
+
+async function loadForecast() {
+  const rows = await api('/api/forecast');
+  $('#forecast').innerHTML = rows.map(r => {
+    const info = r.status === 'idle' ? `${r.stock} in stock · no sales in 30 days` : r.status === 'new' ? `${r.stock} in stock · no sales yet`
+      : `${r.stock} in stock · sells ${r.per_day}/day`;
+    return `<div class="row"><span class="grow"><b>${esc(r.name)}</b><span>${info}${r.runs_out ? `<br>Runs out around ${day(r.runs_out)}` : ''}</span></span>
+      <span class="end"><b class="${r.status === 'out' || r.status === 'soon' ? 'low' : ''}">${headline(r)}</b><span>${r.reorder ? `Reorder ${r.reorder}` : ''}</span></span></div>`;
+  }).join('') || '<div class="row empty">Add purchases and sales to see a forecast.</div>';
+}
+
 function drawItems() {
-  const key = $('#sort').value, none = key === 'days_cover' ? Infinity : 0;
+  const key = $('#sort').value;
   const rows = [...itemStats].sort((a, b) => key === 'name' ? a.name.localeCompare(b.name)
-    : key === 'days_cover' ? (a[key] ?? none) - (b[key] ?? none) : b[key] - a[key]);
+    : b[key] - a[key]);
   $('#itemCards').innerHTML = rows.map(r => {
-    const low = r.days_cover != null && r.days_cover < 7;
     return `<button class="row" data-c="${esc(r.item_code)}"><span class="av">${esc(r.name.slice(0, 1).toUpperCase())}</span>
       <span class="grow"><b>${esc(r.name)}</b><span>${esc(r.item_code)} · ${r.stock} in stock · ${r.units_sold} sold</span></span>
-      <span class="end"><b class="${r.profit < 0 ? 'low' : ''}">${inr(r.profit)}</b><span class="${low ? 'low' : ''}">${low ? 'Reorder soon' : r.days_cover == null ? 'no sales' : r.days_cover + ' days left'}</span></span></button>`;
+      <span class="end"><b class="${r.profit < 0 ? 'low' : ''}">${inr(r.profit)}</b><span>${pct(r.margin)} margin</span></span></button>`;
   }).join('') || '<div class="row empty">No items yet. Tap ＋ Add, then New item.</div>';
 }
 
@@ -249,7 +281,7 @@ async function loadTxn() {
 }
 
 /* ---------- screens ---------- */
-const TITLES = { dash:'Dashboard', entry:'Add', txn:'Transactions', data:'Backup' };
+const TITLES = { dash:'Dashboard', stock:'Forecast', entry:'Add', txn:'Transactions', data:'Backup' };
 function show(t) {
   Object.keys(TITLES).forEach(s => $('#'+s).classList.toggle('hidden', s !== t));
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
@@ -257,7 +289,7 @@ function show(t) {
   $('#period').classList.toggle('hidden', t !== 'dash');
   $('#fab').classList.toggle('hidden', t === 'entry' || t === 'data');
   hideTT(); scrollTo(0, 0);
-  if (t === 'dash') loadDash(); if (t === 'txn') loadTxn();
+  if (t === 'dash') loadDash(); if (t === 'stock') loadForecast(); if (t === 'txn') loadTxn();
 }
 /* Android's back button returns to the dashboard instead of leaving the app. */
 function go(t) {

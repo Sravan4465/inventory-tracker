@@ -103,7 +103,7 @@ const Store = (() => {
     const u = new URL(url, 'http://app'), path = u.pathname.replace('/api/', ''), method = opt.method || 'GET';
     try {
       if (method === 'GET') {
-        const views = { items:Core.items, summary:Core.summary, timeseries:Core.timeseries, 'item-stats':Core.itemStats, transactions:Core.transactions };
+        const views = { items:Core.items, summary:Core.summary, timeseries:Core.timeseries, 'item-stats':Core.itemStats, transactions:Core.transactions, forecast:Core.forecast };
         return views[path](await read(), u.searchParams);
       }
       if (method === 'DELETE') {
